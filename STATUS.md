@@ -1,6 +1,6 @@
 # STATUS
 
-**Last updated:** 2026-11-26
+**Last updated:** 2026-12-07
 
 ## One-line description
 The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with auctions, keepers and a commissioner. It replaces spreadsheets and OnRoto for the OGBA league.
@@ -22,7 +22,8 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - **Staging:** none hosted (a separate Supabase project used from a local server)
 
 ## Shipped (last 60 days)
-- Past seasons archive (#537–#557): 23 seasons, season pages, trophy case, player check (an Archive tab) with a guide and a next-name button (#559, #560); members download the commissioner's original workbook per season; admin picks who helps check names (off / own team / all teams); 2021–2022 rosters fixed from the source workbooks; the 5 seasons with a missing meeting roster (2006, 2007, 2009, 2018, 2020) say which meeting and tag it in each team's moves (#562)
+- Past seasons archive (#537–#562): 23 seasons, season pages, trophy case (fits a phone, #546), player check tab with a guide (#559, #560); original workbook download per season; admin sets who checks names; 5 seasons with a missing meeting roster say which one (#562)
+- Dependency audit fixes in all 5 lockfiles; 0 critical (#565)
 - NBA/NFL pages admin-only and marked as tests; admin page groups its hidden pages (#556)
 - 2026 season closed and audited; standings match MLB in all 7 periods (#470–#535)
 - Style Bible redesign, auction, live meeting with a clock (#473–#504)
@@ -35,6 +36,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 ## Open bugs / known issues
 - None open. 2026 P4/P7 ±1 differences from OnRoto are OnRoto errors (FBST = MLB = Baseball-Reference)
 - One mobile standings test flaked once in CI (passes locally)
+- Non-critical audit advisories remain that need major upgrades: prisma 7, vite 8, eslint 10, csv-parse 7; xlsx has no npm fix
 
 ## Next phases (in order)
 1. Finish the archive: player check, player stats, re-score past seasons
