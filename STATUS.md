@@ -1,6 +1,6 @@
 # STATUS
 
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-20
 
 ## One-line description
 The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with auctions, keepers and a commissioner. It replaces spreadsheets and OnRoto for the OGBA league.
@@ -22,6 +22,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - **Staging:** none hosted (a separate Supabase project used from a local server)
 
 ## Shipped (last 60 days)
+- Creating a season by copying a league now requires being that league's commissioner
 - Past seasons archive (#537–#562): 23 seasons, season pages, trophy case (fits a phone, #546), player check tab with a guide (#559, #560); original workbook download per season; admin sets who checks names; 5 seasons with a missing meeting roster say which one (#562)
 - Dependency audit fixes in all 5 lockfiles; 0 critical (#565)
 - NBA/NFL pages admin-only and marked as tests; admin page groups its hidden pages (#556)
@@ -39,6 +40,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - Non-critical audit advisories remain that need major upgrades: prisma 7, vite 8, eslint 10, csv-parse 7; xlsx has no npm fix
 
 ## Next phases (in order)
+- Football Squares (/squares): design and plan done (kept outside the public repo); no code until the gambling/AdSense question is settled
 1. Finish the archive: player check, player stats, re-score past seasons
 2. Public auction-keeper leagues (not scheduled)
 

@@ -133,6 +133,18 @@ router.post("/commissioner/create-season", requireAuth, asyncHandler(async (req,
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid input" });
     const body = parsed.data;
 
+    // Copying a league is limited to the source league's commissioner (or a
+    // site admin), the same rule as POST /api in leagues/routes.ts.
+    if (body.copyFromLeagueId && !isAdmin) {
+      const source = await prisma.leagueMembership.findUnique({
+        where: { leagueId_userId: { leagueId: body.copyFromLeagueId, userId: user.id } },
+        select: { role: true },
+      });
+      if (source?.role !== "COMMISSIONER") {
+        return res.status(403).json({ error: "You must be commissioner of the source league to copy it" });
+      }
+    }
+
     const data = {
         name: norm(body.name),
         season: body.season,
