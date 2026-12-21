@@ -8,7 +8,7 @@ vi.mock("../../../db/prisma.js", () => ({
     $transaction: vi.fn(),
     leagueMembership: { findUnique: vi.fn(), findMany: vi.fn() },
     roster: { findUnique: vi.fn(), update: vi.fn(), findMany: vi.fn() },
-    period: { findUnique: vi.fn() },
+    period: { findUnique: vi.fn(), findMany: vi.fn() },
     playerStatsPeriod: { findMany: vi.fn() },
     transactionEvent: { findMany: vi.fn() },
   },
@@ -611,5 +611,30 @@ describe("GET /api/teams/:id/period-roster — Prisma query predicates", () => {
     const where = mockPrisma.roster.findMany.mock.calls[0][0].where;
     expect(where.acquiredAt).toEqual({ lte: periodEnd });
     expect(where.acquiredAt).not.toHaveProperty("lt");
+  });
+});
+
+describe("GET /api/teams/:teamId/player-season-stats — league members only", () => {
+  it("403s a signed-in user who is not in the team's league, before reading any roster", async () => {
+    mockPrisma.team.findUnique.mockResolvedValue({ leagueId: 20 });
+    mockPrisma.leagueMembership.findUnique.mockResolvedValue(null);
+    const res = await supertest(testApp).get("/api/teams/7/player-season-stats");
+    expect(res.status).toBe(403);
+    expect(mockPrisma.leagueMembership.findUnique).toHaveBeenCalledWith({
+      where: { leagueId_userId: { leagueId: 20, userId: 1 } },
+    });
+    expect(mockPrisma.roster.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.playerStatsPeriod.findMany).not.toHaveBeenCalled();
+  });
+
+  it("returns the stats to a league member", async () => {
+    mockPrisma.team.findUnique.mockResolvedValue({ leagueId: 20 });
+    mockPrisma.leagueMembership.findUnique.mockResolvedValue({ role: "OWNER" });
+    mockPrisma.period.findMany.mockResolvedValue([{ id: 1 }]);
+    mockPrisma.roster.findMany.mockResolvedValue([{ playerId: 5 }]);
+    mockPrisma.playerStatsPeriod.findMany.mockResolvedValue([]);
+    const res = await supertest(testApp).get("/api/teams/7/player-season-stats");
+    expect(res.status).toBe(200);
+    expect(mockPrisma.roster.findMany).toHaveBeenCalled();
   });
 });

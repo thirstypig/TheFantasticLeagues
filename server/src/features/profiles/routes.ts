@@ -105,7 +105,7 @@ router.put("/profiles/me", requireAuth, validateBody(updateProfileSchema), async
  * Returns a public profile for the given user.
  * Payment handles are only visible if the requester shares a league with the profile owner.
  */
-router.get("/profiles/:userId", asyncHandler(async (req, res) => {
+router.get("/profiles/:userId", requireAuth, asyncHandler(async (req, res) => {
   const targetUserId = Number(req.params.userId);
   if (!Number.isFinite(targetUserId)) {
     return res.status(400).json({ error: "Invalid userId" });
@@ -157,8 +157,10 @@ router.get("/profiles/:userId", asyncHandler(async (req, res) => {
     sharesLeague = !!sharedMembership;
   }
 
-  // Get league history
-  const memberships = await prisma.leagueMembership.findMany({
+  // League history (with role) is shown only to the person themselves, someone
+  // who shares a league with them, or an admin.
+  const canSeeLeagues = sharesLeague || isAdminRequester || requesterId === targetUserId;
+  const memberships = !canSeeLeagues ? [] : await prisma.leagueMembership.findMany({
     where: { userId: targetUserId },
     select: {
       role: true,
