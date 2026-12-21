@@ -194,6 +194,13 @@ model User {
   profile                UserProfile?
 
   userSessions UserSession[]
+
+  squaresBoardsRun     SquaresBoard[]   @relation("SquaresCommissioner")
+  squaresMemberships   SquaresMember[]
+  squaresClaims        SquaresClaim[]
+  squaresScoresEntered SquaresScore[]
+  squaresPaymentsOut   SquaresPayment[] @relation("SquaresPayer")
+  squaresPaymentsIn    SquaresPayment[] @relation("SquaresPayee")
   userMetrics  UserMetrics?
 
   createdAt DateTime @default(now())
@@ -1763,4 +1770,148 @@ model JobRun {
 
   /// Serves the dead-man's-switch query: latest successful run per job.
   @@index([job, finishedAt])
+}
+
+// ─── Football Squares ───────────────────────────────────────────────────────
+// A standalone mini-game: boards are not tied to any league. Board access is by
+// board membership only. The app records who owes whom; it never moves money.
+
+enum SquaresSport {
+  NFL
+  NCAAF
+}
+
+enum SquaresStatus {
+  OPEN
+  LOCKED
+  FINAL
+  CANCELLED
+}
+
+enum SquaresPeriod {
+  Q1
+  HALF
+  Q3
+  FINAL
+}
+
+enum SquaresPrizeMode {
+  SHARE_OF_SOLD
+  FULL_BOARD
+}
+
+enum SquaresPayKind {
+  BUY_IN
+  PRIZE
+}
+
+enum SquaresPayStatus {
+  NOT_PAID
+  SENT
+  CONFIRMED
+  VOID
+}
+
+model SquaresBoard {
+  id                 Int               @id @default(autoincrement())
+  commissionerUserId Int
+  title              String
+  sport              SquaresSport
+  espnEventId        String? // null = game entered by hand
+  awayTeam           String
+  homeTeam           String
+  awayAbbr           String?
+  homeAbbr           String?
+  awayLogoUrl        String?
+  homeLogoUrl        String?
+  kickoffAt          DateTime
+  gridSize           Int               @default(10) // 10 or 5 (check constraint in SQL)
+  priceCents         Int
+  payoutSplit        Int[] // percent per period [Q1, HALF, Q3, FINAL]; sums to 100
+  maxSquaresPerUser  Int?
+  status             SquaresStatus     @default(OPEN)
+  inviteToken        String            @unique
+  colDigits          Int[] // away team; empty until lock, then a permutation of 0-9
+  rowDigits          Int[] // home team; same
+  prizeMode          SquaresPrizeMode? // chosen at lock
+  lockedAt           DateTime?
+  lockedByUserId     Int?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  commissioner User             @relation("SquaresCommissioner", fields: [commissionerUserId], references: [id])
+  members      SquaresMember[]
+  claims       SquaresClaim[]
+  scores       SquaresScore[]
+  payments     SquaresPayment[]
+
+  @@index([commissionerUserId])
+}
+
+model SquaresMember {
+  id          Int      @id @default(autoincrement())
+  boardId     Int
+  userId      Int
+  displayName String
+  joinedAt    DateTime @default(now())
+
+  board SquaresBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user  User         @relation(fields: [userId], references: [id])
+
+  @@unique([boardId, userId])
+  @@index([userId])
+}
+
+model SquaresClaim {
+  id        Int      @id @default(autoincrement())
+  boardId   Int
+  row       Int
+  col       Int
+  userId    Int
+  createdAt DateTime @default(now())
+
+  board SquaresBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user  User         @relation(fields: [userId], references: [id])
+
+  @@unique([boardId, row, col])
+  @@index([boardId, userId])
+}
+
+model SquaresScore {
+  id              Int           @id @default(autoincrement())
+  boardId         Int
+  period          SquaresPeriod
+  awayScore       Int
+  homeScore       Int
+  enteredByUserId Int
+  updatedAt       DateTime      @updatedAt
+
+  board     SquaresBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  enteredBy User         @relation(fields: [enteredByUserId], references: [id])
+
+  @@unique([boardId, period])
+}
+
+model SquaresPayment {
+  id          Int              @id @default(autoincrement())
+  boardId     Int
+  fromUserId  Int
+  toUserId    Int
+  amountCents Int
+  kind        SquaresPayKind
+  period      SquaresPeriod? // set for PRIZE rows
+  status      SquaresPayStatus @default(NOT_PAID)
+  sentAt      DateTime?
+  confirmedAt DateTime?
+  voidedAt    DateTime?
+  note        String?
+  createdAt   DateTime         @default(now())
+
+  board SquaresBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  from  User         @relation("SquaresPayer", fields: [fromUserId], references: [id])
+  to    User         @relation("SquaresPayee", fields: [toUserId], references: [id])
+
+  @@index([boardId])
+  @@index([fromUserId])
+  @@index([toUserId])
 }

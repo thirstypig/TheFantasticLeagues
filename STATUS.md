@@ -38,19 +38,21 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - Hardening: roster version guard, IL and keeper fixes, coverage floor, real-Postgres standings tests (#500–#523)
 
 ## In progress
+- Football Squares (/squares), PR 1 of 5: database tables and board math (digit draw, winners, prize split, rollover, 5×5). Not visible to anyone yet; ships hidden behind an admin/tester gate
 - Past seasons archive (2003–2025): data cleanup. 8,098 roster names in the player check, 244 still need a person to decide (the commissioner now has All teams access). Re-scoring is on hold until the rosters are complete
 
 ## Open bugs / known issues
 - None open. 2026 P4/P7 ±1 differences from OnRoto are OnRoto errors (FBST = MLB = Baseball-Reference)
 - One mobile standings test flaked once in CI (passes locally)
-- Non-critical audit advisories remain that need major upgrades: prisma 7, vite 8, eslint 10, csv-parse 7; xlsx has no npm fix
+- Audit advisories still needing major upgrades: react-router 7 (high), prisma 7 (high, CLI only), vite 8, eslint 10, csv-parse 7. xlsx fixed in #572
 
 ## Next phases (in order)
-- Football Squares (/squares): design and plan done (kept outside the public repo); no code until the gambling/AdSense question is settled
+- Football Squares (/squares): building in 5 PRs (tables + math, server routes, join/pick screens, lock/scores/money screens, squares-only shell); target before the Super Bowl (Feb 14, 2027)
 1. Finish the archive: player check, player stats, re-score past seasons
 2. Public auction-keeper leagues (not scheduled)
 
 ## Decisions changed recently
+- 2026-12-21: Football Squares legal question cleared by James; build started. The app records who owes whom and never moves money
 - 2026-11-24: Archive seasons read from the season's own workbook; the next year's "End of Season" copy can include offseason trades. Commissioner decisions on the player check are final, like the admin's; other owners can decide only their own team
 - 2026-11-19: 2026 P4/P7 ±1 differences from OnRoto are OnRoto errors (todo #331)
 - 2026-11-18: No sideways scrolling on a computer (1280px and wider); phones may scroll stat tables with the name pinned (Style Bible)
