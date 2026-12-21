@@ -22,6 +22,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - **Staging:** none hosted (a separate Supabase project used from a local server)
 
 ## Shipped (last 60 days)
+- Phone standings for a pitching-only league no longer flash with no tab selected (this also turned main CI red at random)
 - Creating a season by copying a league now requires being that league's commissioner
 - Create league works again: the page called /api/leagues but the server answered at /api (404 for everyone), and a first league's invite-code screen was lost when the app switched to the new league
 - xlsx 0.18.5 → 0.20.3 (from SheetJS, which no longer publishes to npm); Excel uploads and the archive parser now read file bytes themselves, since 0.20 cannot open a path on its own. Lint tooling minimatch patched. Left for their own PRs: react-router 7, Prisma 7
@@ -38,7 +39,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - Hardening: roster version guard, IL and keeper fixes, coverage floor, real-Postgres standings tests (#500–#523)
 
 ## In progress
-- Football Squares (/squares): PR 1 of 5 live (tables and board math). PR 2a live (boards, invite links, joining, picking squares). PR 2b: lock, scores with prize rows (a corrected score voids the old row with a note), money view (each person sees only their own rows and only the other person's payment handles), sent/confirm/undo, and the ESPN game list (optional; falls back to entering a game by hand). Hidden: only admins and SQUARES_TESTERS emails until SQUARES_OPEN=true. Next: PR 3, the first screens
+- Football Squares (/squares): PR 1 of 5 live (tables and board math). PR 2 live: the whole server (boards, invites, picks, lock, scores, money, game list). Hidden: only admins and SQUARES_TESTERS emails until SQUARES_OPEN=true. Next: PR 3, the first screens
 - Past seasons archive (2003–2025): data cleanup. 8,098 roster names in the player check, 244 still need a person to decide (the commissioner now has All teams access). Re-scoring is on hold until the rosters are complete
 
 ## Open bugs / known issues
@@ -52,6 +53,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 2. Public auction-keeper leagues (not scheduled)
 
 ## Decisions changed recently
+- 2026-12-21: Football Squares, unsold Final: the leftover prize is refunded, split by squares bought (not built yet)
 - 2026-12-21: Football Squares legal question cleared by James; build started. The app records who owes whom and never moves money
 - 2026-11-24: Archive seasons read from the season's own workbook; the next year's "End of Season" copy can include offseason trades. Commissioner decisions on the player check are final, like the admin's; other owners can decide only their own team
 - 2026-11-19: 2026 P4/P7 ±1 differences from OnRoto are OnRoto errors (todo #331)
