@@ -1,6 +1,7 @@
 
 import * as XLSX from 'xlsx';
 import path from 'path';
+import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -12,8 +13,8 @@ const filePath = argPath ? path.resolve(process.cwd(), argPath) : path.join(__di
 console.log("Reading:", filePath);
 
 // @ts-ignore
-const readFile = XLSX.readFile || (XLSX as any).default?.readFile;
-const workbook = readFile(filePath);
+const read = XLSX.read || (XLSX as any).default?.read;
+const workbook = read(readFileSync(filePath), { type: 'buffer' });
 const sheetName = workbook.SheetNames[0];
 console.log("Sheet:", sheetName);
 

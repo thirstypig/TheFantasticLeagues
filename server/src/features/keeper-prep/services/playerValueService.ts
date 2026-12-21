@@ -2,15 +2,16 @@ import { prisma } from "../../../db/prisma.js";
 import { logger } from "../../../lib/logger.js";
 
 // Lazy-load xlsx (2.3MB) — only imported when file import is used
+// Workbooks are parsed from bytes we read ourselves: xlsx 0.20's ESM build has
+// no filesystem access of its own, so its readFile() cannot open a path.
 let _xlsxModule: typeof import("xlsx") | null = null;
-let readFile: any = null;
+let xlsxRead: any = null;
 let xlsxUtils: any = null;
 
 async function ensureXlsx() {
   if (_xlsxModule) return;
   _xlsxModule = await import("xlsx");
-  readFile =
-    _xlsxModule.readFile || (_xlsxModule as any).default?.readFile;
+  xlsxRead = _xlsxModule.read || (_xlsxModule as any).default?.read;
   xlsxUtils =
     _xlsxModule.utils || (_xlsxModule as any).default?.utils;
 }
@@ -128,7 +129,8 @@ export class PlayerValueService {
     } else {
       // Excel
       await ensureXlsx();
-      const workbook = readFile(filePath);
+      const fs = await import("fs");
+      const workbook = xlsxRead(fs.readFileSync(filePath), { type: "buffer" });
       const sheetName = workbook.SheetNames[0];
       rawRows = xlsxUtils.sheet_to_json(workbook.Sheets[sheetName]);
     }
