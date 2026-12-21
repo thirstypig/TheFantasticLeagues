@@ -441,7 +441,7 @@ const createLeagueSchema = z.object({
 });
 
 // POST /api/leagues — Create a new league (any authenticated user)
-router.post("/", requireAuth, validateBody(createLeagueSchema), asyncHandler(async (req, res) => {
+router.post("/leagues", requireAuth, validateBody(createLeagueSchema), asyncHandler(async (req, res) => {
   const userId = req.user!.id;
 
   // Rate limit: max 5 leagues per user
