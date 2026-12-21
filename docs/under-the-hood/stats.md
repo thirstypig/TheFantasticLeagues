@@ -27,9 +27,9 @@ updated: 2026-12-21
 
 | Type | Files | Lines |
 |---|---:|---:|
-| `.ts` | 721 | 122,109 |
+| `.ts` | 721 | 122,102 |
 | `.tsx` | 401 | 97,328 |
-| `.md` | 589 | 72,770 |
+| `.md` | 589 | 72,771 |
 | `.json` | 36 | 37,285 |
 | `.css` | 17 | 2,759 |
 | `.sql` | 49 | 2,378 |
@@ -38,7 +38,7 @@ updated: 2026-12-21
 | `.js` | 9 | 1,280 |
 | `.cjs` | 4 | 650 |
 | `.yml` | 2 | 194 |
-| **All tracked** | **1,991** | **369,077** |
+| **All tracked** | **1,991** | **369,071** |
 
 <sub>Excludes the 4 files this script generates — they are output, not authored work, and counting them would make this report unable to converge on its own line total.</sub>
 
@@ -46,7 +46,7 @@ updated: 2026-12-21
 
 | Measure | Count |
 |---|---:|
-| API routes | 287 |
+| API routes | 286 |
 | Prisma models | 64 |
 | Prisma migrations | 47 |
 | Server feature modules | 33 |
