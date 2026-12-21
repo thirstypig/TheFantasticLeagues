@@ -140,10 +140,12 @@ export class CommissionerService {
       let franchiseName = name;
       const existing = await prisma.franchise.findUnique({ where: { name } });
       if (existing) {
-        // If the creator owns the existing franchise, reuse it (same org, new season)
+        // Reuse it only when the creator is that franchise's commissioner (same
+        // org, new season). Any other member gets a new franchise: reusing it
+        // would put their league in the org and hand back the org's invite code.
         const creatorMembership = creatorUserId
           ? await prisma.franchiseMembership.findFirst({
-              where: { franchiseId: existing.id, userId: creatorUserId },
+              where: { franchiseId: existing.id, userId: creatorUserId, role: "COMMISSIONER" },
             })
           : null;
         if (creatorMembership) {
