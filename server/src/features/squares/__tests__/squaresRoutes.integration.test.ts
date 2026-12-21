@@ -395,6 +395,7 @@ describe.skipIf(!DB_OK)("squares routes — real Postgres", () => {
       expect(taps.filter((r) => r.status === 200)).toHaveLength(1);
       expect(taps.filter((r) => r.body.code === "BAD_STATUS")).toHaveLength(4);
 
+      expect((await pay("comm", "undo")).body.code).toBe("NOTHING_TO_UNDO"); // p1 set the last step
       expect((await pay("comm", "confirm")).status).toBe(200);
       expect((await pay("p1", "undo")).body.code).toBe("NOTHING_TO_UNDO"); // comm set the last step
       expect((await pay("comm", "undo")).status).toBe(200);
@@ -418,5 +419,39 @@ describe.skipIf(!DB_OK)("squares routes — real Postgres", () => {
       expect(byFrom.get(users.p2.id)!.status).toBe("VOID");
       expect(byFrom.get(users.p2.id)!.note).toBe("Board cancelled");
     });
+
+    it("undoing a payment on a cancelled board voids it instead of making it owed again", async () => {
+      const id = await lockedBoard();
+      const rows = await prisma.squaresPayment.findMany({ where: { boardId: id } });
+      const p1Row = rows.find((r) => r.fromUserId === users.p1.id)!;
+      const p2Row = rows.find((r) => r.fromUserId === users.p2.id)!;
+      await as("p1").post(`/api/squares/payments/${p1Row.id}/sent`);
+      await as("comm").post(`/api/squares/payments/${p2Row.id}/confirm`); // confirmed without a "sent"
+      await as("comm").post(`/api/squares/boards/${id}/cancel`);
+      expect((await as("p1").post(`/api/squares/payments/${p1Row.id}/undo`)).status).toBe(200);
+      expect((await as("comm").post(`/api/squares/payments/${p2Row.id}/undo`)).status).toBe(200);
+      const after = await prisma.squaresPayment.findMany({ where: { boardId: id } });
+      expect(after.map((r) => r.status)).toEqual(["VOID", "VOID"]);
+      expect(await prisma.auditLog.count({
+        where: { action: "SQUARES_PAYMENT_UNDO", resourceId: { in: [String(p1Row.id), String(p2Row.id)] } },
+      })).toBe(2);
+    });
+
+    // Needs a second connection to hold the lock, so it can't run on a pool of one.
+    it.skipIf(/connection_limit=1(&|$)/.test(process.env.DATABASE_URL ?? ""))(
+      "a cancel that waits behind a Final score sees the finished board and is refused",
+      async () => {
+        const id = await lockedBoard();
+        let cancel: Promise<any> = Promise.resolve();
+        await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "SquaresBoard" WHERE id = ${id} FOR UPDATE`;
+          cancel = as("comm").post(`/api/squares/boards/${id}/cancel`).then((r) => r);
+          await new Promise((r) => setTimeout(r, 300)); // let the cancel reach the lock
+          await tx.squaresBoard.update({ where: { id }, data: { status: "FINAL" } });
+        });
+        expect((await cancel).body.code).toBe("NOT_CANCELLABLE");
+        expect((await prisma.squaresBoard.findUniqueOrThrow({ where: { id } })).status).toBe("FINAL");
+      },
+    );
   });
 });

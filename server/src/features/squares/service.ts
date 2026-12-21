@@ -135,8 +135,10 @@ async function loadAsCommissioner(boardId: number, userId: number) {
 
 /** Change settings. Allowed only while the board is open and nobody has picked a square. */
 export async function updateBoard(boardId: number, userId: number, patch: Partial<BoardSettings>) {
+  // Before the transaction, not inside it: production runs on one connection, so a
+  // second query outside `tx` would wait forever for the one `tx` is holding.
+  await loadAsCommissioner(boardId, userId);
   return prisma.$transaction(async (tx) => {
-    const board = await loadAsCommissioner(boardId, userId);
     await tx.$queryRaw`SELECT id FROM "SquaresBoard" WHERE id = ${boardId} FOR UPDATE`;
     const current = await tx.squaresBoard.findUniqueOrThrow({
       where: { id: boardId },
@@ -151,7 +153,7 @@ export async function updateBoard(boardId: number, userId: number, patch: Partia
       payoutSplit: patch.payoutSplit ?? current.payoutSplit,
       maxSquaresPerUser: patch.maxSquaresPerUser !== undefined ? patch.maxSquaresPerUser : current.maxSquaresPerUser,
     });
-    return tx.squaresBoard.update({ where: { id: board.id }, data: patch, select: { id: true } });
+    return tx.squaresBoard.update({ where: { id: boardId }, data: patch, select: { id: true } });
   });
 }
 
@@ -166,22 +168,25 @@ export async function resetInvite(boardId: number, userId: number) {
 }
 
 export async function cancelBoard(boardId: number, userId: number) {
-  const board = await loadAsCommissioner(boardId, userId);
-  if (board.status === "FINAL" || board.status === "CANCELLED") {
-    throw new SquaresError(409, "NOT_CANCELLABLE", "This board is already finished");
-  }
-  // Unpaid rows stop being owed. Rows already marked sent or confirmed stay as
-  // they are: that money moved, and the people involved settle it between them.
-  await prisma.$transaction([
-    prisma.squaresBoard.update({ where: { id: boardId }, data: { status: "CANCELLED" } }),
-    prisma.squaresPayment.updateMany({
+  await loadAsCommissioner(boardId, userId);
+  await prisma.$transaction(async (tx) => {
+    // Read the status under the lock: a lock or a Final score may have just landed.
+    await tx.$queryRaw`SELECT id FROM "SquaresBoard" WHERE id = ${boardId} FOR UPDATE`;
+    const board = await tx.squaresBoard.findUniqueOrThrow({ where: { id: boardId }, select: { status: true } });
+    if (board.status === "FINAL" || board.status === "CANCELLED") {
+      throw new SquaresError(409, "NOT_CANCELLABLE", "This board is already finished");
+    }
+    await tx.squaresBoard.update({ where: { id: boardId }, data: { status: "CANCELLED" } });
+    // Unpaid rows stop being owed. Rows already marked sent or confirmed stay as
+    // they are: that money moved, and the people involved settle it between them.
+    await tx.squaresPayment.updateMany({
       where: { boardId, status: "NOT_PAID" },
       data: { status: "VOID", voidedAt: new Date(), note: "Board cancelled" },
-    }),
-    prisma.auditLog.create({
+    });
+    await tx.auditLog.create({
       data: { userId, action: "SQUARES_CANCEL", resourceType: "SquaresBoard", resourceId: String(boardId), metadata: { from: board.status } },
-    }),
-  ]);
+    });
+  });
 }
 
 // ─── invites ─────────────────────────────────────────────────────────────────
@@ -534,21 +539,41 @@ export async function confirmReceived(paymentId: number, userId: number) {
 }
 
 export async function undoPayment(paymentId: number, userId: number) {
-  const row = await prisma.squaresPayment.findUnique({ where: { id: paymentId } });
-  if (!row || (row.fromUserId !== userId && row.toUserId !== userId)) throw new SquaresError(404, "NOT_FOUND", "Payment not found");
-  let n = { count: 0 };
-  if (row.status === "CONFIRMED" && row.toUserId === userId) {
-    n = await prisma.squaresPayment.updateMany({
-      where: { id: paymentId, status: "CONFIRMED" },
-      data: { status: row.sentAt ? "SENT" : "NOT_PAID", confirmedAt: null },
+  const found = await prisma.squaresPayment.findUnique({ where: { id: paymentId } });
+  if (!found || (found.fromUserId !== userId && found.toUserId !== userId)) throw new SquaresError(404, "NOT_FOUND", "Payment not found");
+  await prisma.$transaction(async (tx) => {
+    // The board lock keeps a cancel from landing between the status check and the write.
+    await tx.$queryRaw`SELECT id FROM "SquaresBoard" WHERE id = ${found.boardId} FOR UPDATE`;
+    const board = await tx.squaresBoard.findUniqueOrThrow({ where: { id: found.boardId }, select: { status: true } });
+    const row = await tx.squaresPayment.findUniqueOrThrow({ where: { id: paymentId } });
+
+    let to: "SENT" | "NOT_PAID" | null = null;
+    if (row.status === "CONFIRMED" && row.toUserId === userId) to = row.sentAt ? "SENT" : "NOT_PAID";
+    else if (row.status === "SENT" && row.fromUserId === userId) to = "NOT_PAID";
+    if (!to) throw new SquaresError(409, "NOTHING_TO_UNDO", "There's nothing of yours to undo on this payment");
+
+    // Nothing is owed on a cancelled board, so an unpaid row there is void, not due.
+    const voided = to === "NOT_PAID" && board.status === "CANCELLED";
+    const n = await tx.squaresPayment.updateMany({
+      where: { id: paymentId, status: row.status },
+      data: {
+        status: voided ? "VOID" : to,
+        confirmedAt: null,
+        ...(to === "NOT_PAID" ? { sentAt: null } : {}),
+        ...(voided ? { voidedAt: new Date(), note: "Board cancelled" } : {}),
+      },
     });
-  } else if (row.status === "SENT" && row.fromUserId === userId) {
-    n = await prisma.squaresPayment.updateMany({
-      where: { id: paymentId, status: "SENT" },
-      data: { status: "NOT_PAID", sentAt: null },
+    if (n.count === 0) throw new SquaresError(409, "NOTHING_TO_UNDO", "This payment just changed; reload and try again");
+    await tx.auditLog.create({
+      data: {
+        userId,
+        action: "SQUARES_PAYMENT_UNDO",
+        resourceType: "SquaresPayment",
+        resourceId: String(paymentId),
+        metadata: { boardId: row.boardId, from: row.status, to: voided ? "VOID" : to },
+      },
     });
-  }
-  if (n.count === 0) throw new SquaresError(409, "NOTHING_TO_UNDO", "There's nothing of yours to undo on this payment");
+  });
 }
 
 async function explainNoChange(paymentId: number, userId: number, side: "from" | "to"): Promise<never> {
