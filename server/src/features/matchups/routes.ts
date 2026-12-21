@@ -117,6 +117,16 @@ const scoreSchema = z.object({
 router.post("/score", requireAuth, validateBody(scoreSchema), asyncHandler(async (req, res) => {
   const { leagueId, week, periodId } = req.body;
 
+  if (!req.user!.isAdmin) {
+    const membership = await prisma.leagueMembership.findUnique({
+      where: { leagueId_userId: { leagueId, userId: req.user!.id } },
+      select: { role: true },
+    });
+    if (membership?.role !== "COMMISSIONER") {
+      return res.status(403).json({ error: "Commissioner access required" });
+    }
+  }
+
   // Get league scoring format + points config
   const league = await prisma.league.findUnique({
     where: { id: leagueId },

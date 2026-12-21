@@ -513,6 +513,9 @@ router.get("/:teamId/player-season-stats", requireAuth, asyncHandler(async (req,
   const teamId = Number(req.params.teamId);
   if (!Number.isFinite(teamId)) return res.status(400).json({ error: "Invalid teamId" });
 
+  const accessError = await verifyTeamLeagueAccess(teamId, req.user!);
+  if (accessError) return res.status(accessError.status).json(accessError.body);
+
   const team = await prisma.team.findUnique({ where: { id: teamId }, select: { leagueId: true } });
   if (!team) return res.status(404).json({ error: "Team not found" });
 

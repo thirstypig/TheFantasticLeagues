@@ -376,6 +376,24 @@ const autoPickSchema = z.object({
 
 router.post("/auto-pick", requireAuth, validateBody(autoPickSchema), asyncHandler(async (req, res) => {
   const { leagueId, teamId, enabled } = req.body;
+
+  const team = await prisma.team.findUnique({
+    where: { id: teamId },
+    select: { leagueId: true, ownerUserId: true, ownerships: { select: { userId: true } } },
+  });
+  if (!team || team.leagueId !== leagueId) return res.status(404).json({ error: "Team not found in this league" });
+  const userId = req.user!.id;
+  const isOwner = team.ownerUserId === userId || team.ownerships.some((o) => o.userId === userId);
+  if (!isOwner && !req.user!.isAdmin) {
+    const membership = await prisma.leagueMembership.findUnique({
+      where: { leagueId_userId: { leagueId, userId } },
+      select: { role: true },
+    });
+    if (membership?.role !== "COMMISSIONER") {
+      return res.status(403).json({ error: "Not your team" });
+    }
+  }
+
   const state = await getState(leagueId);
   if (!state) return res.status(404).json({ error: "No draft session" });
 
