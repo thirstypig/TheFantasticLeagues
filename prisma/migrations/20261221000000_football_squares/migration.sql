@@ -212,3 +212,12 @@ DO $$ BEGIN
   ALTER TABLE "SquaresPayment" ADD CONSTRAINT "SquaresPayment_parties_check" CHECK ("fromUserId" <> "toUserId");
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
+
+-- Row-level security on, with no policies: Supabase's REST API (anon/authenticated
+-- roles) can't read or write these tables. The server connects as the owner role,
+-- which bypasses RLS, so it is unaffected.
+ALTER TABLE "SquaresBoard" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "SquaresMember" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "SquaresClaim" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "SquaresScore" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "SquaresPayment" ENABLE ROW LEVEL SECURITY;
