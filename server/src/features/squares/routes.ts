@@ -11,6 +11,12 @@ import {
   SquaresError,
   cancelBoard,
   claimSquare,
+  confirmReceived,
+  getMoney,
+  lockBoard,
+  markSent,
+  saveScore,
+  undoPayment,
   createBoard,
   getBoardView,
   invitePreview,
@@ -20,6 +26,8 @@ import {
   resetInvite,
   updateBoard,
 } from "./service.js";
+import { fetchGames } from "./lib/espnGames.js";
+import { logger } from "../../lib/logger.js";
 
 // Never log request bodies here: board settings are harmless, but the money
 // routes that join this router later carry payment handles.
@@ -61,6 +69,10 @@ const createSchema = z.object({ ...settingsFields, displayName: displayName.opti
 const patchSchema = z.object(settingsFields).partial().strict()
   .refine((p) => Object.keys(p).length > 0, "Nothing to change");
 const joinSchema = z.object({ displayName }).strict();
+const lockSchema = z.object({ prizeMode: z.enum(["SHARE_OF_SOLD", "FULL_BOARD"]) }).strict();
+const scoreSchema = z.object({ awayScore: z.number().int().min(0).max(250), homeScore: z.number().int().min(0).max(250) }).strict();
+const periodParam = z.enum(["Q1", "HALF", "Q3", "FINAL"]);
+const gamesQuery = z.object({ sport: z.enum(["NFL", "NCAAF"]), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
 const claimSchema = z.object({ row: z.number().int().min(0).max(9), col: z.number().int().min(0).max(9) }).strict();
 
 function positiveInt(v: string): number | null {
@@ -196,6 +208,64 @@ squaresRouter.delete(
     if (row == null || col == null) return res.status(400).json({ error: "Bad square" });
     await releaseSquare(id, req.user!.id, row, col);
     return res.json({ ok: true });
+  }),
+);
+
+squaresRouter.post(
+  "/boards/:id/lock",
+  validateBody(lockSchema),
+  handle(async (req, res) => {
+    const id = boardId(req, res);
+    if (id == null) return;
+    await lockBoard(id, req.user!.id, req.body.prizeMode);
+    return res.json({ ok: true });
+  }),
+);
+
+squaresRouter.put(
+  "/boards/:id/scores/:period",
+  validateBody(scoreSchema),
+  handle(async (req, res) => {
+    const id = boardId(req, res);
+    if (id == null) return;
+    const period = periodParam.safeParse(req.params.period);
+    if (!period.success) return res.status(400).json({ error: "Bad period" });
+    return res.json(await saveScore(id, req.user!.id, period.data, req.body));
+  }),
+);
+
+squaresRouter.get(
+  "/boards/:id/money",
+  handle(async (req, res) => {
+    const id = boardId(req, res);
+    if (id == null) return;
+    return res.json(await getMoney(id, req.user!.id));
+  }),
+);
+
+const paymentAction = (fn: (paymentId: number, userId: number) => Promise<void>) =>
+  handle(async (req, res) => {
+    const id = positiveInt(req.params.id ?? "");
+    if (id == null) return res.status(400).json({ error: "Bad payment id" });
+    await fn(id, req.user!.id);
+    return res.json({ ok: true });
+  });
+
+const paymentLimiter = rateLimitPerUser({ capacity: 60, windowMs: 60 * 1000, bucketName: "squares-pay" });
+squaresRouter.post("/payments/:id/sent", paymentLimiter, paymentAction(markSent));
+squaresRouter.post("/payments/:id/confirm", paymentLimiter, paymentAction(confirmReceived));
+squaresRouter.post("/payments/:id/undo", paymentLimiter, paymentAction(undoPayment));
+
+squaresRouter.get(
+  "/games",
+  rateLimitPerUser({ capacity: 30, windowMs: 60 * 1000, bucketName: "squares-games" }),
+  handle(async (req, res) => {
+    const q = gamesQuery.safeParse(req.query);
+    if (!q.success) return res.status(400).json({ error: "sport (NFL or NCAAF) and date (YYYY-MM-DD) are required" });
+    const result = await fetchGames(q.data.sport, q.data.date, {
+      onError: (err) => logger.warn({ error: String(err), sport: q.data.sport, date: q.data.date }, "squares: ESPN game list unavailable"),
+    });
+    return res.json(result);
   }),
 );
 

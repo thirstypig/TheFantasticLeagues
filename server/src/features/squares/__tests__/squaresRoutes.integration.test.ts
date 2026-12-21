@@ -267,4 +267,156 @@ describe.skipIf(!DB_OK)("squares routes — real Postgres", () => {
       expect((await as("p1").del(`/api/squares/boards/${id}/claims/0/4`)).body.code).toBe("NOT_OPEN");
     });
   });
+
+  describe("lock, scores, prizes and money", () => {
+    const IDENTITY = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+    /** A locked 10×10 board, $10 a square, share-of-sold: p1 at (3,0), p2 at (7,4), comm at (1,1). Digits pinned to 0-9 so winners are known. */
+    async function lockedBoard() {
+      const { id, inviteToken } = await newBoard({ priceCents: 1000 });
+      for (const w of ["p1", "p2"]) await join(w, inviteToken);
+      await as("p1").post(`/api/squares/boards/${id}/claims`, { row: 3, col: 0 });
+      await as("p2").post(`/api/squares/boards/${id}/claims`, { row: 7, col: 4 });
+      await as("comm").post(`/api/squares/boards/${id}/claims`, { row: 1, col: 1 });
+      expect((await as("comm").post(`/api/squares/boards/${id}/lock`, { prizeMode: "SHARE_OF_SOLD" })).status).toBe(200);
+      await prisma.squaresBoard.update({ where: { id }, data: { colDigits: IDENTITY, rowDigits: IDENTITY } });
+      return id;
+    }
+
+    const score = (id: number, period: string, awayScore: number, homeScore: number, who = "comm") =>
+      supertest(app).put(`/api/squares/boards/${id}/scores/${period}`).set("x-test-user", who).send({ awayScore, homeScore });
+
+    const prizeRows = (boardId: number) =>
+      prisma.squaresPayment.findMany({ where: { boardId, kind: "PRIZE" }, orderBy: { id: "asc" } });
+
+    it("only the commissioner locks, never an empty board, and only once", async () => {
+      const { id, inviteToken } = await newBoard();
+      await join("p1", inviteToken);
+      expect((await as("comm").post(`/api/squares/boards/${id}/lock`, { prizeMode: "FULL_BOARD" })).body.code).toBe("NO_PICKS");
+      await as("p1").post(`/api/squares/boards/${id}/claims`, { row: 0, col: 0 });
+      expect((await as("p1").post(`/api/squares/boards/${id}/lock`, { prizeMode: "FULL_BOARD" })).status).toBe(403);
+      expect((await as("comm").post(`/api/squares/boards/${id}/lock`, { prizeMode: "nope" })).status).toBe(400);
+      expect((await as("comm").post(`/api/squares/boards/${id}/lock`, { prizeMode: "FULL_BOARD" })).status).toBe(200);
+      expect((await as("comm").post(`/api/squares/boards/${id}/lock`, { prizeMode: "FULL_BOARD" })).body.code).toBe("NOT_OPEN");
+      const b = await prisma.squaresBoard.findUniqueOrThrow({ where: { id } });
+      expect(b.lockedByUserId).toBe(users.comm.id);
+      expect(b.prizeMode).toBe("FULL_BOARD");
+      const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "SQUARES_LOCK", resourceId: String(id) } });
+      expect(audit.metadata).toMatchObject({ auto: false, squaresSold: 1 });
+    });
+
+    it("scores need a locked board and the commissioner", async () => {
+      const { id, inviteToken } = await newBoard();
+      await join("p1", inviteToken);
+      expect((await score(id, "Q1", 7, 3)).body.code).toBe("NOT_LOCKED");
+      const locked = await lockedBoard();
+      expect((await score(locked, "Q1", 7, 3, "p1")).status).toBe(403);
+      expect((await score(locked, "Q5", 7, 3)).status).toBe(400);
+    });
+
+    it("pays each period's winner, skips the commissioner's own win, refunds an unsold Final and marks the board final", async () => {
+      const id = await lockedBoard();
+      // Pot = 3 sold × $10 = $30 → shares 600 / 600 / 600 / 1200.
+      await score(id, "Q1", 10, 3);   // (3,0) p1
+      await score(id, "HALF", 14, 17); // (7,4) p2
+      await score(id, "Q3", 21, 21);  // (1,1) comm: no row
+      const fin = await score(id, "FINAL", 22, 22); // (2,2) unsold → refund
+      expect(fin.body.status).toBe("FINAL");
+      expect(fin.body.prizes.refundCents).toBe(1200);
+      const rows = await prizeRows(id);
+      expect(rows.map((r) => [r.period, r.toUserId, r.amountCents, r.status])).toEqual([
+        ["Q1", users.p1.id, 600, "NOT_PAID"],
+        ["HALF", users.p2.id, 600, "NOT_PAID"],
+      ]);
+      for (const r of rows) expect(r.fromUserId).toBe(users.comm.id);
+      expect((await prisma.squaresBoard.findUniqueOrThrow({ where: { id } })).status).toBe("FINAL");
+      expect(await prisma.auditLog.count({ where: { action: "SQUARES_SCORE", resourceId: String(id) } })).toBe(4);
+    });
+
+    it("a corrected score voids the old prize row with a note and adds the new one; a row that still matches is kept", async () => {
+      const id = await lockedBoard();
+      await score(id, "Q1", 10, 3);   // p1 600
+      await score(id, "HALF", 14, 17); // p2 600
+      const [q1, half] = await prizeRows(id);
+      expect((await as("comm").post(`/api/squares/payments/${q1.id}/sent`)).status).toBe(200);
+
+      await score(id, "Q1", 4, 17);   // Q1 now (7,4): p2
+      const rows = await prizeRows(id);
+      const oldQ1 = rows.find((r) => r.id === q1.id)!;
+      expect(oldQ1.status).toBe("VOID");
+      expect(oldQ1.note).toMatch(/after this was marked sent/);
+      expect(rows.find((r) => r.id === half.id)!.status).toBe("NOT_PAID"); // untouched
+      const live = rows.filter((r) => r.status !== "VOID");
+      expect(live.map((r) => [r.period, r.toUserId, r.amountCents])).toEqual([
+        ["HALF", users.p2.id, 600],
+        ["Q1", users.p2.id, 600],
+      ]);
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { action: "SQUARES_SCORE", resourceId: String(id) },
+        orderBy: { id: "desc" },
+      });
+      expect(audit.metadata).toMatchObject({ period: "Q1", previous: { awayScore: 10, homeScore: 3 } });
+    });
+
+    it("money shows each person only their own rows and only the other person's handles", async () => {
+      const id = await lockedBoard();
+      await score(id, "Q1", 10, 3); // p1 wins 600
+
+      const p1 = (await as("p1").get(`/api/squares/boards/${id}/money`)).body;
+      expect(p1.payments.map((r: any) => [r.kind, r.direction, r.amountCents])).toEqual([
+        ["BUY_IN", "OUT", 1000],
+        ["PRIZE", "IN", 600],
+      ]);
+      for (const r of p1.payments) expect(r.other).toMatchObject({ userId: users.comm.id, displayName: "comm", venmo: "comm-venmo" });
+      expect(JSON.stringify(p1)).not.toContain("p2-venmo");
+      expect(JSON.stringify(p1)).not.toContain("p1-venmo"); // not even their own: they're never "the other person"
+      expect(JSON.stringify(p1)).not.toContain("@example.com");
+      expect(p1.prizes.periods[0]).toMatchObject({ period: "Q1", state: "WON", winnerName: "p1 display", amountCents: 600 });
+
+      const comm = (await as("comm").get(`/api/squares/boards/${id}/money`)).body;
+      expect(comm.isCommissioner).toBe(true);
+      const venmos = comm.payments.map((r: any) => r.other.venmo).sort();
+      expect(venmos).toEqual(["p1-venmo", "p1-venmo", "p2-venmo"]);
+      expect(JSON.stringify(comm)).not.toContain("comm-venmo");
+
+      expect((await as("outsider").get(`/api/squares/boards/${id}/money`)).status).toBe(404);
+    });
+
+    it("only the payer marks sent, only the receiver confirms, undo reverses only your own step, and a double tap applies once", async () => {
+      const id = await lockedBoard();
+      const buyIn = await prisma.squaresPayment.findFirstOrThrow({ where: { boardId: id, kind: "BUY_IN", fromUserId: users.p1.id } });
+      const pay = (who: string, action: string) => as(who).post(`/api/squares/payments/${buyIn.id}/${action}`);
+
+      expect((await pay("p2", "sent")).status).toBe(404);   // not on the row
+      expect((await pay("comm", "sent")).body.code).toBe("WRONG_SIDE");
+      expect((await pay("p1", "confirm")).body.code).toBe("WRONG_SIDE");
+
+      const taps = await Promise.all([1, 2, 3, 4, 5].map(() => pay("p1", "sent")));
+      expect(taps.filter((r) => r.status === 200)).toHaveLength(1);
+      expect(taps.filter((r) => r.body.code === "BAD_STATUS")).toHaveLength(4);
+
+      expect((await pay("comm", "confirm")).status).toBe(200);
+      expect((await pay("p1", "undo")).body.code).toBe("NOTHING_TO_UNDO"); // comm set the last step
+      expect((await pay("comm", "undo")).status).toBe(200);
+      let row = await prisma.squaresPayment.findUniqueOrThrow({ where: { id: buyIn.id } });
+      expect(row.status).toBe("SENT");
+      expect(row.confirmedAt).toBeNull();
+      expect((await pay("p1", "undo")).status).toBe(200);
+      row = await prisma.squaresPayment.findUniqueOrThrow({ where: { id: buyIn.id } });
+      expect(row.status).toBe("NOT_PAID");
+      expect(row.sentAt).toBeNull();
+    });
+
+    it("cancelling a locked board voids what's unpaid and leaves what was already sent", async () => {
+      const id = await lockedBoard();
+      const p1Row = await prisma.squaresPayment.findFirstOrThrow({ where: { boardId: id, fromUserId: users.p1.id } });
+      await as("p1").post(`/api/squares/payments/${p1Row.id}/sent`);
+      expect((await as("comm").post(`/api/squares/boards/${id}/cancel`)).status).toBe(200);
+      const rows = await prisma.squaresPayment.findMany({ where: { boardId: id }, orderBy: { fromUserId: "asc" } });
+      const byFrom = new Map(rows.map((r) => [r.fromUserId, r]));
+      expect(byFrom.get(users.p1.id)!.status).toBe("SENT");
+      expect(byFrom.get(users.p2.id)!.status).toBe("VOID");
+      expect(byFrom.get(users.p2.id)!.note).toBe("Board cancelled");
+    });
+  });
 });
