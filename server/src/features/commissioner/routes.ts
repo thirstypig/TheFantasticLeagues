@@ -953,15 +953,6 @@ router.post(
  * ==========================================
  */
 
-/**
- * GET /api/commissioner/periods
- */
-router.get("/commissioner/periods/list", requireAuth, asyncHandler(async (req, res) => {
-     // Allow any auth user to see periods? Or restrict?
-     // Usually public data, but editing is restricted.
-     const periods = await prisma.period.findMany({ orderBy: { startDate: 'asc' } });
-     return res.json({ periods });
-}));
 
 /**
  * POST /api/commissioner/periods

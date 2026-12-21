@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../db/prisma.js";
-import { requireAuth, requireCommissionerOrAdmin } from "../../middleware/auth.js";
+import { requireAuth, requireCommissionerOrAdmin, requireLeagueMember } from "../../middleware/auth.js";
 import { validateBody } from "../../middleware/validate.js";
 import { asyncHandler } from "../../middleware/asyncHandler.js";
 import { logger } from "../../lib/logger.js";
@@ -28,6 +28,7 @@ async function requireCommissioner(leagueId: number, userId: number): Promise<bo
 router.get(
   "/:id/scoring-settings",
   requireAuth,
+  requireLeagueMember("id"),
   asyncHandler(async (req, res) => {
     const leagueId = Number(req.params.id);
     if (!Number.isFinite(leagueId)) {
@@ -236,6 +237,7 @@ router.patch(
 router.get(
   "/:id/roster-config",
   requireAuth,
+  requireLeagueMember("id"),
   asyncHandler(async (req, res) => {
     const leagueId = Number(req.params.id);
     if (!Number.isFinite(leagueId)) {
