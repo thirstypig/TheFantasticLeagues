@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Trophy, Copy, Check, Lock } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Glass, SectionLabel } from "../../../components/aurora/atoms";
@@ -11,6 +11,7 @@ export default function CreateLeague() {
   const nav = useNavigate();
   const { toast } = useToast();
   const { refreshLeagues } = useLeague();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
 
   // Extract URL params
@@ -36,7 +37,11 @@ export default function CreateLeague() {
     }
   }, [draftModeParam]);
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<{ leagueId: number; inviteCode: string } | null>(null);
+  // The result lives in the history entry's state, not component state: the shell
+  // keys <main> by leagueId, and a first-time creator is moved from the fallback
+  // league to the new one as soon as refreshLeagues() lands, which remounts this
+  // page. useState would lose the invite code; location.state survives.
+  const result = (location.state as { created?: { leagueId: number; inviteCode: string } } | null)?.created ?? null;
   const [copied, setCopied] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -45,7 +50,10 @@ export default function CreateLeague() {
     setSubmitting(true);
     try {
       const res = await createLeague(form);
-      setResult({ leagueId: res.league.id, inviteCode: res.inviteCode });
+      nav(location.pathname + location.search, {
+        replace: true,
+        state: { created: { leagueId: res.league.id, inviteCode: res.inviteCode } },
+      });
       refreshLeagues(); // Update sidebar dropdown immediately
       toast("League created!", "success");
     } catch (err) {
