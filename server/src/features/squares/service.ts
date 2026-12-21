@@ -1,7 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma.js";
-import { buyIns, cellKey, drawDigits, isValidPayoutSplit, type GridSize } from "./lib/squaresMath.js";
+import {
+  buyIns,
+  cellKey,
+  computePrizes,
+  drawDigits,
+  isValidPayoutSplit,
+  type GridSize,
+  type Period,
+  type PeriodScore,
+  type PrizeMode,
+  type PrizeResult,
+} from "./lib/squaresMath.js";
 
 /** A refusal the routes turn into an HTTP status with a stable code the client can branch on. */
 export class SquaresError extends Error {
@@ -124,8 +135,10 @@ async function loadAsCommissioner(boardId: number, userId: number) {
 
 /** Change settings. Allowed only while the board is open and nobody has picked a square. */
 export async function updateBoard(boardId: number, userId: number, patch: Partial<BoardSettings>) {
+  // Before the transaction, not inside it: production runs on one connection, so a
+  // second query outside `tx` would wait forever for the one `tx` is holding.
+  await loadAsCommissioner(boardId, userId);
   return prisma.$transaction(async (tx) => {
-    const board = await loadAsCommissioner(boardId, userId);
     await tx.$queryRaw`SELECT id FROM "SquaresBoard" WHERE id = ${boardId} FOR UPDATE`;
     const current = await tx.squaresBoard.findUniqueOrThrow({
       where: { id: boardId },
@@ -140,7 +153,7 @@ export async function updateBoard(boardId: number, userId: number, patch: Partia
       payoutSplit: patch.payoutSplit ?? current.payoutSplit,
       maxSquaresPerUser: patch.maxSquaresPerUser !== undefined ? patch.maxSquaresPerUser : current.maxSquaresPerUser,
     });
-    return tx.squaresBoard.update({ where: { id: board.id }, data: patch, select: { id: true } });
+    return tx.squaresBoard.update({ where: { id: boardId }, data: patch, select: { id: true } });
   });
 }
 
@@ -155,16 +168,25 @@ export async function resetInvite(boardId: number, userId: number) {
 }
 
 export async function cancelBoard(boardId: number, userId: number) {
-  const board = await loadAsCommissioner(boardId, userId);
-  if (board.status === "FINAL" || board.status === "CANCELLED") {
-    throw new SquaresError(409, "NOT_CANCELLABLE", "This board is already finished");
-  }
-  await prisma.$transaction([
-    prisma.squaresBoard.update({ where: { id: boardId }, data: { status: "CANCELLED" } }),
-    prisma.auditLog.create({
+  await loadAsCommissioner(boardId, userId);
+  await prisma.$transaction(async (tx) => {
+    // Read the status under the lock: a lock or a Final score may have just landed.
+    await tx.$queryRaw`SELECT id FROM "SquaresBoard" WHERE id = ${boardId} FOR UPDATE`;
+    const board = await tx.squaresBoard.findUniqueOrThrow({ where: { id: boardId }, select: { status: true } });
+    if (board.status === "FINAL" || board.status === "CANCELLED") {
+      throw new SquaresError(409, "NOT_CANCELLABLE", "This board is already finished");
+    }
+    await tx.squaresBoard.update({ where: { id: boardId }, data: { status: "CANCELLED" } });
+    // Unpaid rows stop being owed. Rows already marked sent or confirmed stay as
+    // they are: that money moved, and the people involved settle it between them.
+    await tx.squaresPayment.updateMany({
+      where: { boardId, status: "NOT_PAID" },
+      data: { status: "VOID", voidedAt: new Date(), note: "Board cancelled" },
+    });
+    await tx.auditLog.create({
       data: { userId, action: "SQUARES_CANCEL", resourceType: "SquaresBoard", resourceId: String(boardId), metadata: { from: board.status } },
-    }),
-  ]);
+    });
+  });
 }
 
 // ─── invites ─────────────────────────────────────────────────────────────────
@@ -307,4 +329,258 @@ export async function lockInTx(
       metadata: { auto: opts.auto, prizeMode: opts.prizeMode, colDigits, rowDigits, squaresSold: board.claims.length },
     },
   });
+}
+
+// ─── lock, scores, prizes ────────────────────────────────────────────────────
+
+/** The commissioner locks an unfilled board and picks how the pot is counted. */
+export async function lockBoard(boardId: number, userId: number, prizeMode: PrizeMode) {
+  await loadAsCommissioner(boardId, userId);
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "SquaresBoard" WHERE id = ${boardId} FOR UPDATE`;
+    const board = await tx.squaresBoard.findUniqueOrThrow({
+      where: { id: boardId },
+      select: { status: true, _count: { select: { claims: true } } },
+    });
+    if (board.status !== "OPEN") throw new SquaresError(409, "NOT_OPEN", "This board is already locked");
+    if (board._count.claims === 0) throw new SquaresError(409, "NO_PICKS", "Nobody has picked a square yet");
+    await lockInTx(tx, boardId, { prizeMode, lockedByUserId: userId, actorUserId: userId, auto: false });
+  });
+}
+
+type BoardForPrizes = {
+  gridSize: number;
+  priceCents: number;
+  payoutSplit: number[];
+  prizeMode: PrizeMode | null;
+  colDigits: number[];
+  rowDigits: number[];
+  claims: { row: number; col: number; userId: number }[];
+  scores: { period: Period; awayScore: number; homeScore: number }[];
+};
+
+/** Prize results for a locked board, or null while it is still open (no digits yet). */
+export function prizesFor(board: BoardForPrizes): PrizeResult | null {
+  if (!board.prizeMode || board.colDigits.length !== 10 || board.rowDigits.length !== 10) return null;
+  const scores: Partial<Record<Period, PeriodScore>> = {};
+  for (const s of board.scores) scores[s.period] = { awayScore: s.awayScore, homeScore: s.homeScore };
+  return computePrizes({
+    gridSize: board.gridSize as GridSize,
+    priceCents: board.priceCents,
+    payoutSplit: board.payoutSplit,
+    prizeMode: board.prizeMode,
+    colDigits: board.colDigits,
+    rowDigits: board.rowDigits,
+    owners: new Map(board.claims.map((c) => [cellKey(c), c.userId])),
+    scores,
+  });
+}
+
+/**
+ * Save or correct one period's score, then bring the prize rows in line. A prize
+ * row that still matches (same winner, same amount) is kept as is. One that no
+ * longer matches is marked VOID with a note, never deleted, even if nobody had
+ * paid it yet, so a changed score always leaves a trace. The commissioner's own
+ * winning squares need no row: they would pay themselves.
+ */
+export async function saveScore(boardId: number, userId: number, period: Period, score: PeriodScore) {
+  await loadAsCommissioner(boardId, userId);
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "SquaresBoard" WHERE id = ${boardId} FOR UPDATE`;
+    const before = await tx.squaresBoard.findUniqueOrThrow({ where: { id: boardId }, select: { status: true } });
+    if (before.status !== "LOCKED" && before.status !== "FINAL") {
+      throw new SquaresError(409, "NOT_LOCKED", "Scores can be entered once the board is locked");
+    }
+    const old = await tx.squaresScore.findUnique({ where: { boardId_period: { boardId, period } } });
+    await tx.squaresScore.upsert({
+      where: { boardId_period: { boardId, period } },
+      create: { boardId, period, ...score, enteredByUserId: userId },
+      update: { ...score, enteredByUserId: userId },
+    });
+
+    const board = await tx.squaresBoard.findUniqueOrThrow({
+      where: { id: boardId },
+      include: { claims: { select: { row: true, col: true, userId: true } }, scores: { select: { period: true, awayScore: true, homeScore: true } } },
+    });
+    const result = prizesFor(board)!;
+    const want = new Map<Period, { toUserId: number; amountCents: number }>();
+    for (const p of result.periods) {
+      if (p.state === "WON" && p.winnerUserId !== board.commissionerUserId && p.amountCents > 0) {
+        want.set(p.period, { toUserId: p.winnerUserId, amountCents: p.amountCents });
+      }
+    }
+
+    const live = await tx.squaresPayment.findMany({ where: { boardId, kind: "PRIZE", status: { not: "VOID" } } });
+    for (const row of live) {
+      const w = row.period ? want.get(row.period) : undefined;
+      if (w && w.toUserId === row.toUserId && w.amountCents === row.amountCents) {
+        want.delete(row.period!);
+        continue;
+      }
+      await tx.squaresPayment.update({
+        where: { id: row.id },
+        data: {
+          status: "VOID",
+          voidedAt: new Date(),
+          note: row.status === "NOT_PAID"
+            ? "Score changed; this prize moved"
+            : `Score changed after this was marked ${row.status === "SENT" ? "sent" : "received"}; settle it between you`,
+        },
+      });
+    }
+    for (const [p, w] of want) {
+      await tx.squaresPayment.create({
+        data: { boardId, fromUserId: board.commissionerUserId, toUserId: w.toUserId, amountCents: w.amountCents, kind: "PRIZE", period: p },
+      });
+    }
+
+    const status = board.scores.some((s) => s.period === "FINAL") ? "FINAL" : "LOCKED";
+    if (status !== board.status) await tx.squaresBoard.update({ where: { id: boardId }, data: { status } });
+    await tx.auditLog.create({
+      data: {
+        userId,
+        action: "SQUARES_SCORE",
+        resourceType: "SquaresBoard",
+        resourceId: String(boardId),
+        metadata: { period, score: { ...score }, previous: old ? { awayScore: old.awayScore, homeScore: old.homeScore } : null },
+      },
+    });
+    return { status, prizes: result };
+  });
+}
+
+// ─── money ───────────────────────────────────────────────────────────────────
+
+/**
+ * The caller's money on one board: only payment rows they are on, each with the
+ * OTHER person's display name and payment handles. The commissioner is on every
+ * row, so they see everyone they owe or are owed by; a player never sees another
+ * player's handles. Also the prize results, by display name.
+ */
+export async function getMoney(boardId: number, userId: number) {
+  const board = await prisma.squaresBoard.findUnique({
+    where: { id: boardId },
+    include: {
+      members: { select: { userId: true, displayName: true } },
+      claims: { select: { row: true, col: true, userId: true } },
+      scores: { select: { period: true, awayScore: true, homeScore: true } },
+    },
+  });
+  if (!board || !board.members.some((m) => m.userId === userId)) throw notFound();
+  const names = new Map(board.members.map((m) => [m.userId, m.displayName]));
+
+  const handles = { select: { venmoHandle: true, zelleHandle: true, paypalHandle: true } } as const;
+  const rows = await prisma.squaresPayment.findMany({
+    where: { boardId, OR: [{ fromUserId: userId }, { toUserId: userId }] },
+    include: { from: handles, to: handles },
+    orderBy: [{ kind: "asc" }, { id: "asc" }],
+  });
+
+  const prizes = prizesFor(board);
+  return {
+    status: board.status,
+    isCommissioner: board.commissionerUserId === userId,
+    prizes: prizes && {
+      potCents: prizes.potCents,
+      soldSquares: prizes.soldSquares,
+      refundCents: prizes.refundCents,
+      periods: prizes.periods.map((p) => ({
+        ...p,
+        winnerName: p.state === "WON" ? names.get(p.winnerUserId) ?? null : null,
+      })),
+    },
+    payments: rows.map((r) => {
+      const outgoing = r.fromUserId === userId;
+      const otherId = outgoing ? r.toUserId : r.fromUserId;
+      const other = outgoing ? r.to : r.from;
+      return {
+        id: r.id,
+        kind: r.kind,
+        period: r.period,
+        direction: outgoing ? "OUT" : "IN",
+        amountCents: r.amountCents,
+        status: r.status,
+        sentAt: r.sentAt,
+        confirmedAt: r.confirmedAt,
+        voidedAt: r.voidedAt,
+        note: r.note,
+        other: {
+          userId: otherId,
+          displayName: names.get(otherId) ?? null,
+          venmo: other.venmoHandle,
+          zelle: other.zelleHandle,
+          paypal: other.paypalHandle,
+        },
+      };
+    }),
+  };
+}
+
+/**
+ * Payment status changes. Each is a compare-and-swap on the row's current status,
+ * so two taps at once can't both apply. Only the payer marks "sent", only the
+ * receiver confirms, and an undo reverses only what the caller themself set.
+ * Someone who isn't on the row gets 404.
+ */
+export async function markSent(paymentId: number, userId: number) {
+  const n = await prisma.squaresPayment.updateMany({
+    where: { id: paymentId, fromUserId: userId, status: "NOT_PAID" },
+    data: { status: "SENT", sentAt: new Date() },
+  });
+  if (n.count === 0) await explainNoChange(paymentId, userId, "from");
+}
+
+export async function confirmReceived(paymentId: number, userId: number) {
+  const n = await prisma.squaresPayment.updateMany({
+    where: { id: paymentId, toUserId: userId, status: { in: ["NOT_PAID", "SENT"] } },
+    data: { status: "CONFIRMED", confirmedAt: new Date() },
+  });
+  if (n.count === 0) await explainNoChange(paymentId, userId, "to");
+}
+
+export async function undoPayment(paymentId: number, userId: number) {
+  const found = await prisma.squaresPayment.findUnique({ where: { id: paymentId } });
+  if (!found || (found.fromUserId !== userId && found.toUserId !== userId)) throw new SquaresError(404, "NOT_FOUND", "Payment not found");
+  await prisma.$transaction(async (tx) => {
+    // The board lock keeps a cancel from landing between the status check and the write.
+    await tx.$queryRaw`SELECT id FROM "SquaresBoard" WHERE id = ${found.boardId} FOR UPDATE`;
+    const board = await tx.squaresBoard.findUniqueOrThrow({ where: { id: found.boardId }, select: { status: true } });
+    const row = await tx.squaresPayment.findUniqueOrThrow({ where: { id: paymentId } });
+
+    let to: "SENT" | "NOT_PAID" | null = null;
+    if (row.status === "CONFIRMED" && row.toUserId === userId) to = row.sentAt ? "SENT" : "NOT_PAID";
+    else if (row.status === "SENT" && row.fromUserId === userId) to = "NOT_PAID";
+    if (!to) throw new SquaresError(409, "NOTHING_TO_UNDO", "There's nothing of yours to undo on this payment");
+
+    // Nothing is owed on a cancelled board, so an unpaid row there is void, not due.
+    const voided = to === "NOT_PAID" && board.status === "CANCELLED";
+    const n = await tx.squaresPayment.updateMany({
+      where: { id: paymentId, status: row.status },
+      data: {
+        status: voided ? "VOID" : to,
+        confirmedAt: null,
+        ...(to === "NOT_PAID" ? { sentAt: null } : {}),
+        ...(voided ? { voidedAt: new Date(), note: "Board cancelled" } : {}),
+      },
+    });
+    if (n.count === 0) throw new SquaresError(409, "NOTHING_TO_UNDO", "This payment just changed; reload and try again");
+    await tx.auditLog.create({
+      data: {
+        userId,
+        action: "SQUARES_PAYMENT_UNDO",
+        resourceType: "SquaresPayment",
+        resourceId: String(paymentId),
+        metadata: { boardId: row.boardId, from: row.status, to: voided ? "VOID" : to },
+      },
+    });
+  });
+}
+
+async function explainNoChange(paymentId: number, userId: number, side: "from" | "to"): Promise<never> {
+  const row = await prisma.squaresPayment.findUnique({ where: { id: paymentId } });
+  if (!row || (row.fromUserId !== userId && row.toUserId !== userId)) throw new SquaresError(404, "NOT_FOUND", "Payment not found");
+  if ((side === "from" ? row.fromUserId : row.toUserId) !== userId) {
+    throw new SquaresError(403, "WRONG_SIDE", side === "from" ? "Only the person paying can mark this sent" : "Only the person being paid can confirm this");
+  }
+  throw new SquaresError(409, "BAD_STATUS", `This payment is already ${row.status.toLowerCase().replace("_", " ")}`);
 }
