@@ -23,6 +23,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 
 ## Shipped (last 60 days)
 - Creating a season by copying a league now requires being that league's commissioner
+- Vite 5 → 6.4.6 (client + root) and MCP lockfile patches, clearing a critical dev-server advisory that turned the CI audit red
 - Past seasons archive (#537–#562): 23 seasons, season pages, trophy case (fits a phone, #546), player check tab with a guide (#559, #560); original workbook download per season; admin sets who checks names; 5 seasons with a missing meeting roster say which one (#562)
 - Dependency audit fixes in all 5 lockfiles; 0 critical (#565)
 - NBA/NFL pages admin-only and marked as tests; admin page groups its hidden pages (#556)
