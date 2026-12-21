@@ -28,9 +28,9 @@ async function main() {
     franchises: FranchiseMap; seasons: SeasonSpec[];
   };
 
-  const books = new Map<string, ReturnType<typeof XLSX.readFile>>();
+  const books = new Map<string, ReturnType<typeof XLSX.read>>();
   const load = (ref: SheetRef): ParsedSheet | null => {
-    if (!books.has(ref.file)) books.set(ref.file, XLSX.readFile(join(dir, ref.file)));
+    if (!books.has(ref.file)) books.set(ref.file, XLSX.read(readFileSync(join(dir, ref.file)), { type: "buffer" }));
     const ws = books.get(ref.file)!.Sheets[ref.sheet];
     if (!ws) return null;
     return parseSheet(XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" }) as Grid);
