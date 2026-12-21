@@ -19,6 +19,7 @@ import { authRouter } from "./features/auth/index.js";
 import { publicRouter } from "./routes/public.js";
 import { subscribersRouter } from "./features/subscribers/routes.js";
 import { subscriberPagesRouter } from "./features/subscribers/pagesRouter.js";
+import { squaresRouter, squaresPublicRouter } from "./features/squares/index.js";
 import { leaguesRouter } from "./features/leagues/index.js";
 import { rulesRouter } from "./features/leagues/index.js";
 import { adminRouter, validateTodoFileAtBoot } from "./features/admin/index.js";
@@ -234,6 +235,7 @@ async function main() {
   app.use("/api/auth", authRouter);
   app.use("/api", publicRouter);
   app.use("/api/public", subscribersRouter); // public marketing signup (no auth)
+  app.use("/api/public/squares", squaresPublicRouter); // invite preview (no auth; hidden-launch gate inside)
   app.use("/", subscriberPagesRouter);       // /confirm + /unsubscribe pages (before SPA catch-all)
   app.use("/api", leaguesRouter);
   app.use("/api", adminRouter);
@@ -270,6 +272,7 @@ async function main() {
   app.use("/api/notifications", notificationsRouter);
   app.use("/api", profilesRouter);
   app.use("/api/sessions", sessionsRouter);
+  app.use("/api/squares", squaresRouter);
 
   // Daily MLB player sync at 5:00 AM PT (12:00 UTC during PDT, 13:00 UTC during PST)
   // Using 12:00 UTC as a reasonable default for PT mornings

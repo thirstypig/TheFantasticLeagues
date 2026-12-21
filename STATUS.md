@@ -38,7 +38,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - Hardening: roster version guard, IL and keeper fixes, coverage floor, real-Postgres standings tests (#500–#523)
 
 ## In progress
-- Football Squares (/squares), PR 1 of 5: database tables and board math (digit draw, winners, prize split, rollover, 5×5). Not visible to anyone yet; ships hidden behind an admin/tester gate
+- Football Squares (/squares): PR 1 of 5 live (tables and board math). PR 2a: server routes for boards, invite links, joining and picking squares (the last square locks the board and draws the numbers). Hidden: only admins and SQUARES_TESTERS emails can reach it until SQUARES_OPEN=true. Next: 2b (lock, scores, money, game list)
 - Past seasons archive (2003–2025): data cleanup. 8,098 roster names in the player check, 244 still need a person to decide (the commissioner now has All teams access). Re-scoring is on hold until the rosters are complete
 
 ## Open bugs / known issues
