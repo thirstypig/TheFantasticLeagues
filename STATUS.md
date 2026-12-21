@@ -25,6 +25,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - Creating a season by copying a league now requires being that league's commissioner
 - Create league works again: the page called /api/leagues but the server answered at /api (404 for everyone), and a first league's invite-code screen was lost when the app switched to the new league
 - xlsx 0.18.5 → 0.20.3 (from SheetJS, which no longer publishes to npm); Excel uploads and the archive parser now read file bytes themselves, since 0.20 cannot open a path on its own. Lint tooling minimatch patched. Left for their own PRs: react-router 7, Prisma 7
+- Row-level security on for every database table; a test requires it for new tables
 - League scoring settings and roster setup can be read only by league members (or an admin); removed an unused periods list route
 - Access checks on four routes: team season stats (league members), public profile (sign-in; league history only to people who share a league), matchup scoring (commissioner), draft auto-pick (team owner or commissioner)
 - Vite 5 → 6.4.6 (client + root) and MCP lockfile patches, clearing a critical dev-server advisory that turned the CI audit red
