@@ -134,6 +134,13 @@ describe.skipIf(!DB_OK)("squares routes — real Postgres", () => {
 
       const list = await as("p1").get("/api/squares/boards");
       expect(list.body.boards.map((b: any) => b.id)).toContain(id);
+      expect(list.body.hidden).toBe(true);
+      process.env.SQUARES_OPEN = "true";
+      try {
+        expect((await as("p1").get("/api/squares/boards")).body.hidden).toBe(false);
+      } finally {
+        delete process.env.SQUARES_OPEN;
+      }
     });
 
     it("hides a board from non-members with a 404, and the payload never carries emails or handles", async () => {
