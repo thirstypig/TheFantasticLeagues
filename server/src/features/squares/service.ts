@@ -7,11 +7,13 @@ import {
   computePrizes,
   drawDigits,
   isValidPayoutSplit,
+  refundShares,
   type GridSize,
   type Period,
   type PeriodScore,
   type PrizeMode,
   type PrizeResult,
+  type RefundShare,
 } from "./lib/squaresMath.js";
 
 /** A refusal the routes turn into an HTTP status with a stable code the client can branch on. */
@@ -403,18 +405,26 @@ export async function saveScore(boardId: number, userId: number, period: Period,
       include: { claims: { select: { row: true, col: true, userId: true } }, scores: { select: { period: true, awayScore: true, homeScore: true } } },
     });
     const result = prizesFor(board)!;
-    const want = new Map<Period, { toUserId: number; amountCents: number }>();
+    // Every PRIZE row the scores call for: one per won period, plus, when the
+    // Final lands on an unsold square, one refund per buyer (also PRIZE, period
+    // FINAL, from the commissioner). Nothing is owed to the commissioner by themself.
+    const want: { period: Period; toUserId: number; amountCents: number }[] = [];
     for (const p of result.periods) {
       if (p.state === "WON" && p.winnerUserId !== board.commissionerUserId && p.amountCents > 0) {
-        want.set(p.period, { toUserId: p.winnerUserId, amountCents: p.amountCents });
+        want.push({ period: p.period, toUserId: p.winnerUserId, amountCents: p.amountCents });
+      }
+    }
+    for (const r of refundsFor(board, result)) {
+      if (r.userId !== board.commissionerUserId && r.amountCents > 0) {
+        want.push({ period: "FINAL", toUserId: r.userId, amountCents: r.amountCents });
       }
     }
 
     const live = await tx.squaresPayment.findMany({ where: { boardId, kind: "PRIZE", status: { not: "VOID" } } });
     for (const row of live) {
-      const w = row.period ? want.get(row.period) : undefined;
-      if (w && w.toUserId === row.toUserId && w.amountCents === row.amountCents) {
-        want.delete(row.period!);
+      const i = want.findIndex((w) => w.period === row.period && w.toUserId === row.toUserId && w.amountCents === row.amountCents);
+      if (i >= 0) {
+        want.splice(i, 1);
         continue;
       }
       await tx.squaresPayment.update({
@@ -428,9 +438,9 @@ export async function saveScore(boardId: number, userId: number, period: Period,
         },
       });
     }
-    for (const [p, w] of want) {
+    for (const w of want) {
       await tx.squaresPayment.create({
-        data: { boardId, fromUserId: board.commissionerUserId, toUserId: w.toUserId, amountCents: w.amountCents, kind: "PRIZE", period: p },
+        data: { boardId, fromUserId: board.commissionerUserId, toUserId: w.toUserId, amountCents: w.amountCents, kind: "PRIZE", period: w.period },
       });
     }
 
@@ -447,6 +457,16 @@ export async function saveScore(boardId: number, userId: number, period: Period,
     });
     return { status, prizes: result };
   });
+}
+
+/** Who gets the unsold Final back, and how much: empty unless the Final landed on an unsold square. */
+function refundsFor(
+  board: { gridSize: number; prizeMode: PrizeMode | null; commissionerUserId: number; claims: { row: number; col: number; userId: number }[] },
+  prizes: PrizeResult,
+): RefundShare[] {
+  if (!board.prizeMode) return [];
+  const owners = new Map(board.claims.map((c) => [cellKey(c), c.userId]));
+  return refundShares(prizes.refundCents, owners, board.gridSize as GridSize, board.prizeMode, board.commissionerUserId);
 }
 
 // ─── money ───────────────────────────────────────────────────────────────────
@@ -484,6 +504,7 @@ export async function getMoney(boardId: number, userId: number) {
       potCents: prizes.potCents,
       soldSquares: prizes.soldSquares,
       refundCents: prizes.refundCents,
+      refunds: refundsFor(board, prizes).map((r) => ({ ...r, displayName: names.get(r.userId) ?? null })),
       periods: prizes.periods.map((p) => ({
         ...p,
         winnerName: p.state === "WON" ? names.get(p.winnerUserId) ?? null : null,
