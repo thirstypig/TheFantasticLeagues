@@ -193,9 +193,13 @@ export async function anonymizeUserWithAudit(
     await tx.notificationPreference.deleteMany({ where: { userId: user.id } });
     await tx.userMetrics.deleteMany({ where: { userId: user.id } });
     // Rows keyed by the address itself, not the user id: pending league invites
-    // and the marketing list. Case-insensitive, as both store what was typed.
-    await tx.leagueInvite.deleteMany({ where: { email: { equals: user.email, mode: "insensitive" } } });
-    await tx.subscriber.deleteMany({ where: { email: { equals: user.email, mode: "insensitive" } } });
+    // and the marketing list. Both store it trimmed and lowercased, so match
+    // exactly on that form and on the address as the user row holds it. NOT
+    // Prisma's `mode: "insensitive"`: on Postgres that is ILIKE, where `_` and
+    // `%` are wildcards, so erasing a_b@x.com would also erase axb@x.com.
+    const addresses = [...new Set([user.email, user.email.trim().toLowerCase()])];
+    await tx.leagueInvite.deleteMany({ where: { email: { in: addresses } } });
+    await tx.subscriber.deleteMany({ where: { email: { in: addresses } } });
 
     await tx.user.update({
       where: { id: user.id },

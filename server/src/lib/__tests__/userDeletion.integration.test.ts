@@ -95,7 +95,7 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
       data: { name: `${tag} invite league`, season: 2027, draftMode: "AUCTION", franchiseId },
     });
     await prisma.leagueInvite.create({
-      data: { leagueId: league.id, email: guest.email.toUpperCase(), invitedBy: comm.id, expiresAt: new Date(Date.now() + 864e5) },
+      data: { leagueId: league.id, email: guest.email, invitedBy: comm.id, expiresAt: new Date(Date.now() + 864e5) },
     });
     await prisma.leagueInvite.create({
       data: { leagueId: league.id, email: comm.email, invitedBy: comm.id, expiresAt: new Date(Date.now() + 864e5) },
@@ -156,7 +156,7 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
     expect(log.emailHash).not.toContain("@");
     expect(log.metadata).toMatchObject({ method: "anonymize" });
 
-    expect(await prisma.leagueInvite.count({ where: { email: { equals: guest.email, mode: "insensitive" } } })).toBe(0);
+    expect(await prisma.leagueInvite.count({ where: { email: guest.email } })).toBe(0);
     expect(await prisma.leagueInvite.count({ where: { email: comm.email } })).toBe(1);
     expect(await prisma.subscriber.count({ where: { email: guest.email } })).toBe(0);
     expect(await prisma.subscriber.count({ where: { email: comm.email } })).toBe(1);
@@ -169,6 +169,29 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
     expect(await prisma.user.count({ where: { id: fresh.id } })).toBe(0);
     expect(await prisma.user.count({ where: { id: guest.id } })).toBe(1);
     expect(await removeRecreatedUser(guest.email)).toBeNull();
+  });
+
+  it("erases rows for the address exactly: case-folded, and `_` is not a wildcard", async () => {
+    // Sign-in may hand us mixed case; invites and the marketing list store lowercase.
+    const odd = await newUser("Odd_Case", { email: `${tag}-Odd_Case@Example.com` });
+    const lower = odd.email.toLowerCase();
+    const lookAlike = lower.replace("odd_case", "oddxcase"); // `_` would match `x` under ILIKE
+    const league = await prisma.league.create({
+      data: { name: `${tag} wildcard league`, season: 2027, draftMode: "AUCTION", franchiseId },
+    });
+    for (const email of [lower, lookAlike]) {
+      await prisma.leagueInvite.create({
+        data: { leagueId: league.id, email, invitedBy: odd.id, expiresAt: new Date(Date.now() + 864e5) },
+      });
+      await prisma.subscriber.create({ data: { email } });
+    }
+
+    await anonymizeUserWithAudit(odd.id);
+
+    expect(await prisma.leagueInvite.count({ where: { email: lower } })).toBe(0);
+    expect(await prisma.subscriber.count({ where: { email: lower } })).toBe(0);
+    expect(await prisma.leagueInvite.count({ where: { email: lookAlike } })).toBe(1);
+    expect(await prisma.subscriber.count({ where: { email: lookAlike } })).toBe(1);
   });
 
   it("allows a commissioner whose boards are all final or cancelled", async () => {
