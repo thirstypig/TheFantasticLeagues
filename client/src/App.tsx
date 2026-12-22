@@ -100,6 +100,12 @@ const StagingDocsPreview = React.lazy(() => import("./pages/design/StagingDocsPr
 const SportLeagueSelectorPreview = React.lazy(() => import("./pages/design/SportLeagueSelectorPreview"));
 const NBADashboard = React.lazy(() => import("./features/nba/pages/NBADashboard"));
 const NFLDashboard = React.lazy(() => import("./features/nfl/pages/NFLDashboard"));
+const SquaresHome = React.lazy(() => import("./features/squares/pages/SquaresHome"));
+const SquaresNewBoard = React.lazy(() => import("./features/squares/pages/NewBoard"));
+const SquaresShare = React.lazy(() => import("./features/squares/pages/ShareBoard"));
+const SquaresPayInfo = React.lazy(() => import("./features/squares/pages/PayInfo"));
+const SquaresBoard = React.lazy(() => import("./features/squares/pages/BoardPage"));
+const SquaresJoin = React.lazy(() => import("./features/squares/pages/JoinBoard"));
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useAuth } from "./auth/AuthProvider";
@@ -163,6 +169,8 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/discover" element={<Suspense fallback={<PageLoader />}><DiscoverLeagues /></Suspense>} />
+        {/* Football Squares invite: public, so a guest can see the board and get a sign-in link. */}
+        <Route path="/squares/join/:token" element={<ErrorBoundary name="squares-join"><SquaresJoin /></ErrorBoundary>} />
 
         {/* Protected routes inside AuroraShell — Aurora design system's
             unified app chrome (floating Topbar + bottom Dock per the
@@ -299,6 +307,12 @@ export default function App() {
                         work. Site admins only, under a "Test page" banner (TestPageGate). */}
                     <Route path="/nba" element={<TestPageGate name="NBA"><NBADashboard /></TestPageGate>} />
                     <Route path="/nfl" element={<TestPageGate name="NFL"><NFLDashboard /></TestPageGate>} />
+                    {/* Football Squares: hidden until SQUARES_OPEN=true; the server decides who gets in. */}
+                    <Route path="/squares" element={<ErrorBoundary name="squares"><SquaresHome /></ErrorBoundary>} />
+                    <Route path="/squares/new" element={<ErrorBoundary name="squares-new"><SquaresNewBoard /></ErrorBoundary>} />
+                    <Route path="/squares/:id" element={<ErrorBoundary name="squares-board"><SquaresBoard /></ErrorBoundary>} />
+                    <Route path="/squares/:id/share" element={<ErrorBoundary name="squares-share"><SquaresShare /></ErrorBoundary>} />
+                    <Route path="/squares/:id/pay-info" element={<ErrorBoundary name="squares-pay-info"><SquaresPayInfo /></ErrorBoundary>} />
                     {/* Static design preview for the PR2 Swap Mode UI
                         (admin-gated inside the page). Plan reference:
                         docs/plans/2026-04-29-yahoo-style-roster-moves-plan.md

@@ -8,7 +8,7 @@ phase: null
 owner: james
 tags: [docs-system]
 links: [DOC-001]
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # Repo statistics
@@ -21,24 +21,24 @@ updated: 2026-12-21
 > — see the roadmap and the changelog. Nothing on this page should be used to feel
 > productive.
 
-*Generated 2026-12-21 from 2,010 git-tracked files.*
+*Generated 2026-12-22 from 2,028 git-tracked files.*
 
 ## Code
 
 | Type | Files | Lines |
 |---|---:|---:|
-| `.ts` | 734 | 124,410 |
-| `.tsx` | 401 | 97,339 |
+| `.ts` | 741 | 124,823 |
+| `.tsx` | 411 | 98,589 |
 | `.md` | 589 | 72,777 |
 | `.json` | 36 | 37,100 |
-| `.css` | 17 | 2,759 |
+| `.css` | 18 | 2,851 |
 | `.sql` | 51 | 2,613 |
 | `.prisma` | 1 | 1,918 |
 | `.mjs` | 11 | 1,796 |
 | `.js` | 9 | 1,280 |
 | `.cjs` | 4 | 650 |
 | `.yml` | 2 | 201 |
-| **All tracked** | **2,006** | **371,609** |
+| **All tracked** | **2,024** | **373,369** |
 
 <sub>Excludes the 4 files this script generates — they are output, not authored work, and counting them would make this report unable to converge on its own line total.</sub>
 
@@ -50,7 +50,7 @@ updated: 2026-12-21
 | Prisma models | 69 |
 | Prisma migrations | 49 |
 | Server feature modules | 34 |
-| Client feature modules | 28 |
+| Client feature modules | 29 |
 | Cross-feature imports (ADR-015 baseline) | 80 |
 
 ## Docs
@@ -124,7 +124,7 @@ unrelated frontmatter vocabularies and are deliberately excluded from the tables
 
 Planning status: 34/82 planning tasks done, 0 in progress.
 
-`server/data/planning.json` last updated **2026-11-18** (33 days ago).
+`server/data/planning.json` last updated **2026-11-18** (34 days ago).
 
-> ⚠️ The canonical roadmap source is **33 days stale**. Numbers above are honest; the *plan* they describe may not be.
+> ⚠️ The canonical roadmap source is **34 days stale**. Numbers above are honest; the *plan* they describe may not be.
 

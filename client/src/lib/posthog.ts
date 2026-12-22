@@ -1,6 +1,8 @@
 // client/src/lib/posthog.ts
 // PostHog analytics — thin wrapper for init + helpers (lazy-loaded)
 
+import { redactUrlProps } from "./redactUrl";
+
 const POSTHOG_KEY = import.meta.env.VITE_POSTHOG_KEY as string | undefined;
 const POSTHOG_HOST = (import.meta.env.VITE_POSTHOG_HOST as string) || "https://us.i.posthog.com";
 
@@ -14,6 +16,15 @@ export function initPostHog() {
       capture_pageview: false, // we fire manually on route change (SPA)
       capture_pageleave: true,
       autocapture: false, // all key actions tracked manually
+      // Every event carries the page URL ($current_url, $referrer, the $initial_* values):
+      // mask invite tokens and drop "#…" before anything leaves the browser.
+      before_send: (event) =>
+        event && {
+          ...event,
+          properties: redactUrlProps(event.properties),
+          $set: redactUrlProps(event.$set),
+          $set_once: redactUrlProps(event.$set_once),
+        },
     });
     ph = mod.default;
   });

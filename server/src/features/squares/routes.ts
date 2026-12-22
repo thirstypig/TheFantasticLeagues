@@ -6,7 +6,7 @@ import { requireAuth } from "../../middleware/auth.js";
 import { validateBody } from "../../middleware/validate.js";
 import { asyncHandler } from "../../middleware/asyncHandler.js";
 import { rateLimitPerUser } from "../../middleware/rateLimitPerUser.js";
-import { canUseSquares, requireSquaresAccess } from "./lib/access.js";
+import { canUseSquares, requireSquaresAccess, squaresOpenToAll } from "./lib/access.js";
 import {
   SquaresError,
   cancelBoard,
@@ -133,7 +133,8 @@ squaresRouter.post(
 
 squaresRouter.get(
   "/boards",
-  handle(async (req, res) => res.json({ boards: await listMyBoards(req.user!.id) })),
+  // `hidden` lets the screens say "test page" until SQUARES_OPEN=true.
+  handle(async (req, res) => res.json({ boards: await listMyBoards(req.user!.id), hidden: !squaresOpenToAll() })),
 );
 
 squaresRouter.get(

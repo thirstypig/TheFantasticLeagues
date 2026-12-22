@@ -46,9 +46,14 @@
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
-      gtag('config', 'G-5FS3SKCH55', {
-        linker: { domains: ['thefantasticleagues.com', 'app.thefantasticleagues.com'] }
-      });
+      // Invite links (league or squares) let anyone holding them join, and sign-in
+      // returns put tokens after "#": keep both out of the first page view. Same
+      // rule as src/lib/redactUrl.ts; other pages keep GA's default.
+      var gaConfig = { linker: { domains: ['thefantasticleagues.com', 'app.thefantasticleagues.com'] } };
+      if (location.hash || /\/join\//.test(location.pathname)) {
+        gaConfig.page_location = location.href.split('#')[0].replace(/(\/(?:squares\/)?join\/)[^/?#]+/g, '$1:token');
+      }
+      gtag('config', 'G-5FS3SKCH55', gaConfig);
     </script>
 
     <!-- Google AdSense -->
