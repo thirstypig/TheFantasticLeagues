@@ -53,3 +53,21 @@ export async function updateMyProfile(data: UserProfileData): Promise<{ profile:
 export async function getPublicProfile(userId: number): Promise<ProfileResponse> {
   return fetchJsonApi<ProfileResponse>(`${API_BASE}/profiles/${userId}`);
 }
+
+// ─── Account deletion (server: /api/auth/account-deletion, /api/auth/delete-account) ───
+
+export type AccountDeletionBlock =
+  | { reason: "admin" }
+  | { reason: "league" }
+  | { reason: "open_boards"; boards: { id: number; title: string }[] };
+
+export async function getAccountDeletion(): Promise<{ allowed: boolean; block: AccountDeletionBlock | null }> {
+  return fetchJsonApi(`${API_BASE}/auth/account-deletion`);
+}
+
+export async function deleteAccount(): Promise<{ deleted: true }> {
+  return fetchJsonApi(`${API_BASE}/auth/delete-account`, {
+    method: "POST",
+    body: JSON.stringify({ confirm: true }),
+  });
+}

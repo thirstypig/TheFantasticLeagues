@@ -6,6 +6,7 @@ import { SquaresGrid } from "../components/SquaresGrid";
 import { LockSheet, Results, ScoreEntry } from "../components/locked";
 import { copyText, inviteUrl } from "../lib/share";
 import { kickoff, money, periodLabel, shortName, tapMessage, winningMarks } from "../lib/format";
+import CancelBoard from "../components/CancelBoard";
 
 const STATUS_LABEL = { OPEN: "Open", LOCKED: "Locked", FINAL: "Final", CANCELLED: "Cancelled" } as const;
 const REFRESH_MS = 10_000;
@@ -182,6 +183,9 @@ function Board({ id }: { id: number }) {
 
       <span className="sr-only" role="status" aria-live="polite">{copied ? "Link copied" : ""}</span>
       <p className="sq-muted" style={{ marginTop: 16 }}><Link to="/squares">Your boards</Link></p>
+      {me.isCommissioner && (open || board.status === "LOCKED") ? (
+        <CancelBoard boardId={id} onCancelled={() => void load()} />
+      ) : null}
 
       {locking ? (
         <LockSheet

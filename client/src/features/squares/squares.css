@@ -147,3 +147,7 @@
 .sq-chip--confirmed { background: var(--am-positive); color: var(--am-on-accent); }
 .sq-chip--void { text-decoration: line-through; }
 details.sq-card summary { cursor: pointer; font-weight: 600; }
+.sq-btn--danger { background: var(--am-negative); border-color: var(--am-negative); color: var(--am-on-accent); }
+.sq-btn--link-danger { color: var(--am-negative); }
+.sq-cancel { border-color: var(--am-negative); }
+.sq-cancel p { margin: 0 0 12px; }

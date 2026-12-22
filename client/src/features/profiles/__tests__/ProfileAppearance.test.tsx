@@ -35,6 +35,8 @@ vi.mock("../api", () => ({
   }),
   getPublicProfile: vi.fn(),
   updateMyProfile: vi.fn(),
+  getAccountDeletion: vi.fn().mockResolvedValue({ allowed: false, block: { reason: "admin" } }),
+  deleteAccount: vi.fn(),
 }));
 
 async function renderProfile() {

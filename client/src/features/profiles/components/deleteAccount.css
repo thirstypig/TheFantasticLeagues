@@ -1,0 +1,13 @@
+/* "Delete my account" on Profile. Score Sheet tokens only. */
+.da-card { padding: 24px; background: var(--am-surface); border: 1px solid var(--am-border); border-radius: 12px; }
+.da-card h2 { margin: 0 0 8px; font: 600 var(--am-t-title) var(--am-display); color: var(--am-text); }
+.da-card p { margin: 0 0 12px; font-size: var(--am-t-body); color: var(--am-text-muted); line-height: 1.45; }
+.da-card ul { margin: 0 0 12px; padding-left: 20px; font-size: var(--am-t-body); color: var(--am-text); }
+.da-card a { color: var(--am-accent); font-weight: 600; }
+.da-confirm { margin-top: 12px; padding: 16px; border: 1px solid var(--am-negative); border-radius: 10px; }
+.da-confirm p strong { color: var(--am-text); }
+.da-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.da-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--am-field-line); background: var(--am-chip); color: var(--am-text); font: 600 var(--am-t-body) var(--am-body); cursor: pointer; }
+.da-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.da-btn--danger { background: var(--am-negative); border-color: var(--am-negative); color: var(--am-on-accent); }
+.da-btn--outline-danger { border-color: var(--am-negative); color: var(--am-negative); background: transparent; }
