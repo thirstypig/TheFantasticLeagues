@@ -67,3 +67,79 @@ export function parsePrice(v: string): number | null {
   const cents = Math.round(Number(t) * 100);
   return cents <= 100_000 ? cents : null;
 }
+
+// ─── lock, results, money ────────────────────────────────────────────────────
+
+export const PERIODS = ["Q1", "HALF", "Q3", "FINAL"] as const;
+type PeriodCode = (typeof PERIODS)[number];
+export const periodLabel = (p: PeriodCode) => PERIOD_LABELS[PERIODS.indexOf(p)];
+const nextLabel = (p: PeriodCode) => (p === "FINAL" ? null : PERIOD_LABELS[PERIODS.indexOf(p) + 1]);
+
+/**
+ * The two prize rules offered when a board locks before it's full, as each
+ * period's prize. Share of sold: the buy-ins actually paid. Full board: as if
+ * every square sold; the commissioner covers the difference (`gapCents`).
+ */
+export function lockOptions(gridSize: number, priceCents: number, sold: number, split: number[]) {
+  const shareOfSold = prizePreview(sold, priceCents, split);
+  const fullBoard = prizePreview(gridSize * gridSize, priceCents, split);
+  return { shareOfSold, fullBoard, soldCents: sold * priceCents, gapCents: (gridSize * gridSize - sold) * priceCents };
+}
+
+interface ResultLike {
+  period: PeriodCode;
+  state: "WON" | "UNSOLD" | "PENDING";
+  amountCents?: number;
+  carriedInCents?: number | null;
+  winnerName?: string | null;
+}
+
+/** "Halftime had no owner, so its $230 went to Q3." for each unsold period that rolled, plus the Final refund. */
+export function rollNotes(periods: ResultLike[], refundCents: number): string[] {
+  const notes: string[] = [];
+  for (const p of periods) {
+    if (p.state !== "UNSOLD") continue;
+    const next = nextLabel(p.period);
+    if (next) notes.push(`${periodLabel(p.period)} had no owner, so its ${money(p.amountCents ?? 0)} went to ${next}.`);
+  }
+  if (refundCents > 0) {
+    notes.push(`The Final had no owner, so its ${money(refundCents)} goes back to everyone who paid, split by squares bought.`);
+  }
+  return notes;
+}
+
+/** What a payment row is for, in a few words. */
+export function paymentLabel(
+  row: { kind: "BUY_IN" | "PRIZE"; period: PeriodCode | null; amountCents: number },
+  priceCents: number,
+  finalUnsold: boolean,
+): string {
+  if (row.kind === "BUY_IN") {
+    const n = priceCents > 0 ? Math.round(row.amountCents / priceCents) : 0;
+    return priceCents > 0 ? `${n} ${n === 1 ? "square" : "squares"}` : "Buy-in";
+  }
+  if (row.period === "FINAL" && finalUnsold) return "Final refund";
+  return row.period ? `${periodLabel(row.period)} prize` : "Prize";
+}
+
+/** Links that open the payment app with the person's handle (PayPal also pre-fills the amount). Zelle has none. */
+export function payLinks(other: { venmo: string | null; paypal: string | null }, amountCents: number) {
+  const links: { label: string; href: string }[] = [];
+  if (other.venmo) links.push({ label: "Venmo", href: `https://venmo.com/u/${encodeURIComponent(other.venmo)}` });
+  if (other.paypal) {
+    links.push({ label: "PayPal", href: `https://paypal.me/${encodeURIComponent(other.paypal)}/${(amountCents / 100).toFixed(2)}` });
+  }
+  return links;
+}
+
+/** The grid's tag for each winning square, keyed "row,col": "Q1", "H", "Q3", "F", or several joined ("Q1 · F"). */
+export function winningMarks(periods: { period: PeriodCode; state: string; cell?: { row: number; col: number } }[]): Map<string, string> {
+  const short = { Q1: "Q1", HALF: "H", Q3: "Q3", FINAL: "F" } as const;
+  const marks = new Map<string, string>();
+  for (const p of periods) {
+    if (!p.cell) continue; // only decided periods carry a cell
+    const key = `${p.cell.row},${p.cell.col}`;
+    marks.set(key, marks.has(key) ? `${marks.get(key)} · ${short[p.period]}` : short[p.period]);
+  }
+  return marks;
+}

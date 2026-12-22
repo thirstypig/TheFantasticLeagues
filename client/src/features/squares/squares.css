@@ -89,3 +89,61 @@
 .sq-row { display: flex; gap: 8px; margin-top: 10px; }
 .sq-row > * { flex: 1; }
 .sq-stack > * + * { margin-top: 10px; }
+
+/* Winning squares once scores are in: an outline on an owned winner, a dashed one
+   with the period tag on a winner nobody bought. */
+.sq-cell--win { box-shadow: inset 0 0 0 2px var(--am-surface); outline: 2px solid var(--am-text); outline-offset: 0; }
+.sq-cell--win-unsold { box-shadow: inset 0 0 0 2px var(--am-text-muted); outline: 1px dashed var(--am-text-muted); outline-offset: -5px; font-size: var(--am-t-caption); }
+
+/* ─── Locked board, lock sheet, money ─────────────────────────────────────── */
+.sq-sw--win { background: var(--am-field); outline: 2px solid var(--am-text); outline-offset: -2px; }
+.sq-banner--win { border-color: var(--am-positive); }
+.sq-banner--win a { color: var(--am-accent); font-weight: 600; }
+
+/* Desktop: grid on the left, results and score entry on the right. */
+.sq-page--wide { max-width: 560px; }
+@media (min-width: 1024px) {
+  .sq-page--wide { max-width: 1000px; }
+  .sq-board-layout { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); gap: 24px; align-items: start; }
+}
+
+.sq-results { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.sq-result { display: flex; flex-direction: column; gap: 2px; padding: 8px; border: 1px solid var(--am-border); border-radius: 10px; background: var(--am-surface); font-size: var(--am-t-caption); min-width: 0; }
+.sq-result__period { font-weight: 700; color: var(--am-text-muted); text-transform: uppercase; }
+.sq-result__score { font-size: var(--am-t-body); font-weight: 700; font-variant-numeric: tabular-nums; }
+.sq-result__who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sq-result__amt { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sq-result--won { border-color: var(--am-text); }
+.sq-result--unsold .sq-result__who { color: var(--am-text-muted); }
+.sq-result--pending { opacity: 0.7; }
+
+/* The one confirm sheet (locking can't be undone): bottom sheet on phones, centered panel on desktop. */
+.sq-sheet-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.45); }
+.sq-sheet { width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto; padding: 20px 16px 24px; border-radius: 16px 16px 0 0; background: var(--am-surface); color: var(--am-text); box-sizing: border-box; outline: none; }
+@media (min-width: 768px) {
+  .sq-sheet-backdrop { align-items: center; }
+  .sq-sheet { border-radius: 16px; }
+}
+.sq-sheet__title { margin: 0 0 8px; font-family: var(--am-display); font-size: var(--am-t-title); }
+.sq-choice { margin: 14px 0 0; padding: 0; border: 0; }
+.sq-choice legend { margin-bottom: 6px; font-weight: 700; }
+.sq-choice label { display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; padding: 12px; border: 1px solid var(--am-border); border-radius: 12px; cursor: pointer; }
+.sq-choice label:has(input:checked) { box-shadow: inset 0 0 0 2px var(--am-accent); }
+.sq-choice input { margin-top: 3px; accent-color: var(--am-accent); }
+.sq-choice strong, .sq-choice .sq-muted { display: block; }
+
+.sq-pays { margin: 0; padding: 0; list-style: none; }
+.sq-pay { padding: 12px 0; border-top: 1px solid var(--am-border); }
+.sq-pay:first-child { border-top: 0; }
+.sq-pay--void { opacity: 0.6; }
+.sq-pay--void .sq-pay__amt { text-decoration: line-through; }
+.sq-pay__head { display: flex; justify-content: space-between; gap: 8px; }
+.sq-pay__amt { font-variant-numeric: tabular-nums; }
+.sq-pay__status { margin: 6px 0 0; font-size: var(--am-t-small); }
+.sq-pay__ways { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.sq-pay__zelle { font-size: var(--am-t-small); word-break: break-all; }
+.sq-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--am-chip); font-size: var(--am-t-caption); font-weight: 700; }
+.sq-chip--sent { box-shadow: inset 0 0 0 1px var(--am-text-muted); }
+.sq-chip--confirmed { background: var(--am-positive); color: var(--am-on-accent); }
+.sq-chip--void { text-decoration: line-through; }
+details.sq-card summary { cursor: pointer; font-weight: 600; }

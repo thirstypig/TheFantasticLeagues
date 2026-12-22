@@ -18,6 +18,8 @@ interface Props {
   atMax: boolean;
   busyKey?: string | null;
   onTap?: (row: number, col: number, mine: boolean) => void;
+  /** Winning squares once scores are in, keyed "row,col": e.g. "Q1" or "Q1 · Final". */
+  marks?: ReadonlyMap<string, string>;
 }
 
 /** Header text for row/column `i`: "?" before the draw, one digit on 10×10, two on 5×5. */
@@ -27,7 +29,7 @@ function headerFor(gridSize: 5 | 10, digits: number[], i: number): string {
 }
 
 export function SquaresGrid({
-  gridSize, claims, names, meId, awayLabel, homeLabel, colDigits, rowDigits, canPick, atMax, busyKey, onTap,
+  gridSize, claims, names, meId, awayLabel, homeLabel, colDigits, rowDigits, canPick, atMax, busyKey, onTap, marks,
 }: Props) {
   const owner = new Map(claims.map((c) => [`${c.row},${c.col}`, c.userId]));
   const idx = Array.from({ length: gridSize }, (_, i) => i);
@@ -76,12 +78,21 @@ export function SquaresGrid({
             const name = who !== undefined ? names.get(who) ?? "Someone" : null;
             const dead = !who && canPick && atMax;
             const enabled = canPick && !taken && !dead && busyKey !== key;
-            const cls = ["sq-cell", mine && "sq-cell--mine", taken && "sq-cell--taken", dead && "sq-cell--dead", !canPick && "sq-cell--closed"]
+            const mark = marks?.get(key);
+            const cls = [
+              "sq-cell",
+              mine && "sq-cell--mine",
+              taken && "sq-cell--taken",
+              dead && "sq-cell--dead",
+              !canPick && "sq-cell--closed",
+              mark && (who !== undefined ? "sq-cell--win" : "sq-cell--win-unsold"),
+            ]
               .filter(Boolean)
               .join(" ");
             const label = [
               `${homeLabel} ${headerFor(gridSize, rowDigits, r)}, ${awayLabel} ${headerFor(gridSize, colDigits, c)}`,
-              mine ? "yours" : taken ? `taken by ${name}` : dead ? "open, you're at your limit" : "open",
+              mine ? "yours" : taken ? `taken by ${name}` : dead ? "open, you're at your limit" : canPick ? "open" : "unsold",
+              ...(mark ? [`won ${mark}`] : []),
             ].join(": ");
             return (
               <button
@@ -94,7 +105,7 @@ export function SquaresGrid({
                 aria-disabled={!enabled || undefined}
                 onClick={() => enabled && onTap?.(r, c, mine)}
               >
-                {name ? initials(name) : ""}
+                {name ? initials(name) : mark ?? ""}
               </button>
             );
           })}

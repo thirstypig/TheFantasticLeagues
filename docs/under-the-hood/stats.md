@@ -27,18 +27,18 @@ updated: 2026-12-22
 
 | Type | Files | Lines |
 |---|---:|---:|
-| `.ts` | 741 | 124,967 |
-| `.tsx` | 411 | 98,589 |
+| `.ts` | 741 | 125,146 |
+| `.tsx` | 411 | 98,680 |
 | `.md` | 589 | 72,777 |
 | `.json` | 36 | 37,100 |
-| `.css` | 18 | 2,851 |
+| `.css` | 18 | 2,909 |
 | `.sql` | 51 | 2,613 |
 | `.prisma` | 1 | 1,918 |
 | `.mjs` | 11 | 1,796 |
 | `.js` | 9 | 1,280 |
 | `.cjs` | 4 | 650 |
 | `.yml` | 2 | 201 |
-| **All tracked** | **2,024** | **373,513** |
+| **All tracked** | **2,024** | **373,841** |
 
 <sub>Excludes the 4 files this script generates — they are output, not authored work, and counting them would make this report unable to converge on its own line total.</sub>
 
