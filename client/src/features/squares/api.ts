@@ -62,7 +62,7 @@ export interface BoardView {
   };
   members: { userId: number; displayName: string }[];
   claims: { row: number; col: number; userId: number }[];
-  scores: { period: string; awayScore: number; homeScore: number }[];
+  scores: { period: Period; awayScore: number; homeScore: number }[];
   me: { userId: number; isCommissioner: boolean; squares: number };
 }
 
@@ -117,6 +117,60 @@ export const releaseSquare = (boardId: number, row: number, col: number) =>
 
 export const savePaymentHandles = (h: { venmoHandle: string | null; paypalHandle: string | null; zelleHandle: string | null }) =>
   fetchJsonApi<unknown>(`${API_BASE}/auth/profile`, { method: "PATCH", body: JSON.stringify(h) });
+
+// ─── lock, scores, money ─────────────────────────────────────────────────────
+
+export type Period = "Q1" | "HALF" | "Q3" | "FINAL";
+export type PrizeMode = "SHARE_OF_SOLD" | "FULL_BOARD";
+export type PayStatus = "NOT_PAID" | "SENT" | "CONFIRMED" | "VOID";
+
+export type PeriodResult =
+  | { period: Period; state: "WON"; cell: { row: number; col: number }; winnerUserId: number; winnerName: string | null; baseCents: number; carriedInCents: number; amountCents: number }
+  | { period: Period; state: "UNSOLD"; cell: { row: number; col: number }; winnerName: null; baseCents: number; carriedInCents: number; amountCents: number }
+  | { period: Period; state: "PENDING"; winnerName: null; baseCents: number; carriedInCents: number | null };
+
+export interface Prizes {
+  potCents: number;
+  soldSquares: number;
+  refundCents: number;
+  refunds: { userId: number; squares: number; amountCents: number; displayName: string | null }[];
+  periods: PeriodResult[];
+}
+
+export interface PaymentRow {
+  id: number;
+  kind: "BUY_IN" | "PRIZE";
+  period: Period | null;
+  direction: "IN" | "OUT";
+  amountCents: number;
+  status: PayStatus;
+  sentAt: string | null;
+  confirmedAt: string | null;
+  voidedAt: string | null;
+  note: string | null;
+  other: { userId: number; displayName: string | null; venmo: string | null; zelle: string | null; paypal: string | null };
+}
+
+export interface MoneyView {
+  status: SquaresStatus;
+  isCommissioner: boolean;
+  prizes: Prizes | null;
+  payments: PaymentRow[];
+}
+
+export const lockBoard = (boardId: number, prizeMode: PrizeMode) =>
+  fetchJsonApi<unknown>(`${base}/boards/${boardId}/lock`, { method: "POST", body: JSON.stringify({ prizeMode }) });
+
+export const saveScore = (boardId: number, period: Period, awayScore: number, homeScore: number) =>
+  fetchJsonApi<unknown>(`${base}/boards/${boardId}/scores/${period}`, {
+    method: "PUT",
+    body: JSON.stringify({ awayScore, homeScore }),
+  });
+
+export const getMoney = (boardId: number) => fetchJsonApi<MoneyView>(`${base}/boards/${boardId}/money`);
+
+export const paymentAction = (paymentId: number, action: "sent" | "confirm" | "undo") =>
+  fetchJsonApi<unknown>(`${base}/payments/${paymentId}/${action}`, { method: "POST" });
 
 /** The server's stable refusal code (SQUARE_TAKEN, AT_MAX, NOT_OPEN…) and any extra fields it sent. */
 export function squaresErrorOf(err: unknown): { status: number; code: string | null; message: string; takenBy?: string | null } {

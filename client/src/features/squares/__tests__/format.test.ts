@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initials, money, parsePrice, prizePreview, shortName, tapMessage } from "../lib/format";
+import { initials, lockOptions, money, parsePrice, payLinks, paymentLabel, prizePreview, rollNotes, shortName, tapMessage, winningMarks } from "../lib/format";
 
 describe("squares format helpers", () => {
   it("money shows whole dollars bare and cents with two places", () => {
@@ -49,5 +49,54 @@ describe("squares format helpers", () => {
     expect(tapMessage("SQUARE_TAKEN", null, "x")).toBe("Someone got that square first. Pick another one.");
     expect(tapMessage("NOT_OPEN", null, "x")).toMatch(/locked/);
     expect(tapMessage("AT_MAX", null, "server says")).toBe("server says");
+  });
+
+  it("lockOptions: share of sold vs full board, and what the commissioner covers", () => {
+    const o = lockOptions(10, 1000, 37, [25, 25, 25, 25]);
+    expect(o.shareOfSold).toEqual([9250, 9250, 9250, 9250]);
+    expect(o.fullBoard).toEqual([25_000, 25_000, 25_000, 25_000]);
+    expect(o.soldCents).toBe(37_000);
+    expect(o.gapCents).toBe(63_000);
+  });
+
+  it("rollNotes explains each unsold period and the Final refund", () => {
+    const periods = [
+      { period: "Q1" as const, state: "WON" as const, amountCents: 23_000 },
+      { period: "HALF" as const, state: "UNSOLD" as const, amountCents: 23_000 },
+      { period: "Q3" as const, state: "WON" as const, amountCents: 46_000 },
+      { period: "FINAL" as const, state: "UNSOLD" as const, amountCents: 23_000 },
+    ];
+    expect(rollNotes(periods, 23_000)).toEqual([
+      "Halftime had no owner, so its $230 went to Q3.",
+      "The Final had no owner, so its $230 goes back to everyone who paid, split by squares bought.",
+    ]);
+    expect(rollNotes(periods.slice(0, 1), 0)).toEqual([]);
+  });
+
+  it("paymentLabel names buy-ins by squares and tells a Final refund from a Final prize", () => {
+    expect(paymentLabel({ kind: "BUY_IN", period: null, amountCents: 6000 }, 1000, false)).toBe("6 squares");
+    expect(paymentLabel({ kind: "BUY_IN", period: null, amountCents: 1000 }, 1000, false)).toBe("1 square");
+    expect(paymentLabel({ kind: "PRIZE", period: "HALF", amountCents: 1 }, 1000, false)).toBe("Halftime prize");
+    expect(paymentLabel({ kind: "PRIZE", period: "FINAL", amountCents: 1 }, 1000, false)).toBe("Final prize");
+    expect(paymentLabel({ kind: "PRIZE", period: "FINAL", amountCents: 1 }, 1000, true)).toBe("Final refund");
+  });
+
+  it("payLinks: Venmo profile, PayPal with the amount, nothing for Zelle", () => {
+    expect(payLinks({ venmo: "pat-guest", paypal: "patg" }, 6000)).toEqual([
+      { label: "Venmo", href: "https://venmo.com/u/pat-guest" },
+      { label: "PayPal", href: "https://paypal.me/patg/60.00" },
+    ]);
+    expect(payLinks({ venmo: null, paypal: null }, 6000)).toEqual([]);
+    expect(payLinks({ venmo: "a/b?c", paypal: null }, 100)[0].href).toBe("https://venmo.com/u/a%2Fb%3Fc");
+  });
+
+  it("winningMarks tags each decided square and joins repeats", () => {
+    const marks = winningMarks([
+      { period: "Q1", state: "WON", cell: { row: 1, col: 2 } },
+      { period: "HALF", state: "UNSOLD", cell: { row: 3, col: 3 } },
+      { period: "Q3", state: "PENDING" },
+      { period: "FINAL", state: "WON", cell: { row: 1, col: 2 } },
+    ]);
+    expect([...marks]).toEqual([["1,2", "Q1 · F"], ["3,3", "H"]]);
   });
 });

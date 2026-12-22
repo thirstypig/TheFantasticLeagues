@@ -105,6 +105,7 @@ const SquaresNewBoard = React.lazy(() => import("./features/squares/pages/NewBoa
 const SquaresShare = React.lazy(() => import("./features/squares/pages/ShareBoard"));
 const SquaresPayInfo = React.lazy(() => import("./features/squares/pages/PayInfo"));
 const SquaresBoard = React.lazy(() => import("./features/squares/pages/BoardPage"));
+const SquaresMoney = React.lazy(() => import("./features/squares/pages/MoneyPage"));
 const SquaresJoin = React.lazy(() => import("./features/squares/pages/JoinBoard"));
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -313,6 +314,7 @@ export default function App() {
                     <Route path="/squares/:id" element={<ErrorBoundary name="squares-board"><SquaresBoard /></ErrorBoundary>} />
                     <Route path="/squares/:id/share" element={<ErrorBoundary name="squares-share"><SquaresShare /></ErrorBoundary>} />
                     <Route path="/squares/:id/pay-info" element={<ErrorBoundary name="squares-pay-info"><SquaresPayInfo /></ErrorBoundary>} />
+                    <Route path="/squares/:id/money" element={<ErrorBoundary name="squares-money"><SquaresMoney /></ErrorBoundary>} />
                     {/* Static design preview for the PR2 Swap Mode UI
                         (admin-gated inside the page). Plan reference:
                         docs/plans/2026-04-29-yahoo-style-roster-moves-plan.md

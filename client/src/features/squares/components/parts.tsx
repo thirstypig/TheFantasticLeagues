@@ -82,3 +82,14 @@ export function HiddenNote() {
     </div>
   );
 }
+
+/** Board | Money tabs with the board's status pill, shared by both pages. */
+export function BoardTabs({ boardId, current, status }: { boardId: number; current: "board" | "money"; status: string }) {
+  return (
+    <nav className="sq-tabs" aria-label="Board sections">
+      <Link to={`/squares/${boardId}`} aria-current={current === "board" ? "page" : undefined}>Board</Link>
+      <Link to={`/squares/${boardId}/money`} aria-current={current === "money" ? "page" : undefined}>Money</Link>
+      <span className="sq-status">{status}</span>
+    </nav>
+  );
+}

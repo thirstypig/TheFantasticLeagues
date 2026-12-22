@@ -62,7 +62,7 @@ describe("SquaresGrid", () => {
     const rowDigits = [7, 8, 6, 2, 9, 5, 0, 4, 1, 3];
     render(<SquaresGrid {...base} canPick={false} colDigits={colDigits} rowDigits={rowDigits} />);
     expect(cell(0, 0)).toHaveAccessibleName("DET 7, NYG 3: yours");
-    expect(cell(9, 9)).toHaveAccessibleName("DET 3, NYG 7: open");
+    expect(cell(9, 9)).toHaveAccessibleName("DET 3, NYG 7: unsold");
   });
 
   it("gives each 5×5 row and column two numbers", () => {
@@ -70,7 +70,19 @@ describe("SquaresGrid", () => {
     render(<SquaresGrid {...base} gridSize={5} claims={[]} canPick={false} colDigits={d} rowDigits={[...d].reverse()} />);
     const cells = screen.getAllByRole("gridcell");
     expect(cells).toHaveLength(25);
-    expect(cells[0]).toHaveAccessibleName("DET 9,8, NYG 0,1: open");
-    expect(cells[24]).toHaveAccessibleName("DET 1,0, NYG 8,9: open");
+    expect(cells[0]).toHaveAccessibleName("DET 9,8, NYG 0,1: unsold");
+    expect(cells[24]).toHaveAccessibleName("DET 1,0, NYG 8,9: unsold");
+  });
+
+  it("marks winning squares: an owned one keeps its initials, an unsold one shows the period", () => {
+    const marks = new Map([["0,0", "Q1 · F"], ["4,4", "H"]]);
+    render(<SquaresGrid {...base} canPick={false} marks={marks} />);
+    expect(cell(0, 0)).toHaveTextContent("AC");
+    expect(cell(0, 0)).toHaveClass("sq-cell--win");
+    expect(cell(0, 0)).toHaveAccessibleName("DET ?, NYG ?: yours: won Q1 · F");
+    expect(cell(4, 4)).toHaveTextContent("H");
+    expect(cell(4, 4)).toHaveClass("sq-cell--win-unsold");
+    expect(cell(4, 4)).toHaveAccessibleName("DET ?, NYG ?: unsold: won H");
+    expect(cell(5, 5)).not.toHaveClass("sq-cell--win");
   });
 });

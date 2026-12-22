@@ -1,6 +1,6 @@
 # STATUS
 
-**Last updated:** 2026-12-21
+**Last updated:** 2026-12-22
 
 ## One-line description
 The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with auctions, keepers and a commissioner. It replaces spreadsheets and OnRoto for the OGBA league.
@@ -39,7 +39,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - Hardening: roster version guard, IL and keeper fixes, coverage floor, real-Postgres standings tests (#500–#523)
 
 ## In progress
-- Football Squares (/squares): PR 1 of 5 live (tables and board math). PR 2 live: the whole server (boards, invites, picks, lock, scores, money, game list). PR 3 live (#578): the first screens: your boards, new board (ESPN game list or enter one yourself), share link, invite page with email sign-in link, payment handles, and the board where you pick squares. Hidden: only admins and SQUARES_TESTERS emails until SQUARES_OPEN=true. Before launch, Supabase Redirect URLs must allow /squares/join/** or the sign-in email lands on the home page. PR 4a (in review): an unsold Final is refunded, split by squares bought (on a full-board prize the unsold squares count as the commissioner's); no schema change. Next: PR 4b, lock, scores and money screens
+- Football Squares (/squares): PR 1 of 5 live (tables and board math). PR 2 live: the whole server (boards, invites, picks, lock, scores, money, game list). PR 3 live (#578): the first screens: your boards, new board (ESPN game list or enter one yourself), share link, invite page with email sign-in link, payment handles, and the board where you pick squares. Hidden: only admins and SQUARES_TESTERS emails until SQUARES_OPEN=true. Before launch, Supabase Redirect URLs must allow /squares/join/** or the sign-in email lands on the home page. PR 4a live (#579): an unsold Final is refunded, split by squares bought (on a full-board prize the unsold squares count as the commissioner's). PR 4b (in review): lock sheet (share of sold or full-board prizes), results by quarter with winning squares ringed, score entry and correction for the commissioner, and a Money tab (who owes whom, I sent it / Got it / Undo, Venmo and PayPal links, Zelle handle, refund split). Next: PR 5, squares-only shell
 - Past seasons archive (2003–2025): data cleanup. 8,098 roster names in the player check, 244 still need a person to decide (the commissioner now has All teams access). Re-scoring is on hold until the rosters are complete
 
 ## Open bugs / known issues
