@@ -215,6 +215,48 @@ export function buyIns(owners: ReadonlyMap<string, number>, priceCents: number, 
     .map(([userId, squares]) => ({ userId, squares, amountCents: squares * priceCents }));
 }
 
+export interface RefundShare { userId: number; squares: number; amountCents: number }
+
+/**
+ * An unsold Final's prize goes back to the people who paid for the board, split by
+ * squares bought (James, 2026-12-21). On a full-board prize the unsold squares
+ * count as the commissioner's: they put up that part of the pot. Shares round
+ * down and the leftover cents go to the largest remainders (ties: lower userId),
+ * so the shares always add up to the refund exactly. The commissioner's own share
+ * is listed too; it just never becomes a payment row.
+ */
+export function refundShares(
+  refundCents: number,
+  owners: ReadonlyMap<string, number>,
+  gridSize: GridSize,
+  prizeMode: PrizeMode,
+  commissionerUserId: number,
+): RefundShare[] {
+  assertCents(refundCents, "refundCents");
+  const counts = new Map<number, number>();
+  for (const userId of owners.values()) counts.set(userId, (counts.get(userId) ?? 0) + 1);
+  if (prizeMode === "FULL_BOARD") {
+    const unsold = gridSize * gridSize - owners.size;
+    if (unsold > 0) counts.set(commissionerUserId, (counts.get(commissionerUserId) ?? 0) + unsold);
+  }
+  const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  if (refundCents === 0 || total === 0) return [];
+
+  const rows = [...counts.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([userId, squares]) => {
+      const exact = refundCents * squares;
+      return { userId, squares, amountCents: Math.floor(exact / total), remainder: exact % total };
+    });
+  let left = refundCents - rows.reduce((a, r) => a + r.amountCents, 0);
+  for (const r of [...rows].sort((x, y) => y.remainder - x.remainder || x.userId - y.userId)) {
+    if (left === 0) break;
+    r.amountCents += 1;
+    left -= 1;
+  }
+  return rows.map(({ userId, squares, amountCents }) => ({ userId, squares, amountCents }));
+}
+
 // ─── guards ──────────────────────────────────────────────────────────────────
 
 function assertBoardShape(gridSize: GridSize, digits: readonly number[]): void {

@@ -9,6 +9,7 @@ import {
   isValidPayoutSplit,
   periodShares,
   potCents,
+  refundShares,
   winningCell,
   type PrizeInput,
 } from "../lib/squaresMath.js";
@@ -283,5 +284,55 @@ describe("buyIns", () => {
   });
   it("is empty when nobody but the commissioner picked", () => {
     expect(buyIns(new Map([["0,0", 1]]), 1000, 1)).toEqual([]);
+  });
+});
+
+describe("refundShares (unsold Final, split by squares bought)", () => {
+  const owners = (pairs: [string, number][]) => new Map(pairs);
+  const sum = (rows: { amountCents: number }[]) => rows.reduce((a, r) => a + r.amountCents, 0);
+
+  it("share of sold: everyone who bought gets back in proportion, the commissioner included", () => {
+    const o = owners([["3,0", 11], ["7,4", 12], ["1,1", 99]]);
+    expect(refundShares(1200, o, 10, "SHARE_OF_SOLD", 99)).toEqual([
+      { userId: 11, squares: 1, amountCents: 400 },
+      { userId: 12, squares: 1, amountCents: 400 },
+      { userId: 99, squares: 1, amountCents: 400 },
+    ]);
+  });
+
+  it("full board: unsold squares count as the commissioner's", () => {
+    const o = owners([["0,0", 11], ["0,1", 11], ["0,2", 11], ["5,5", 12]]);
+    expect(refundShares(25_000, o, 10, "FULL_BOARD", 99)).toEqual([
+      { userId: 11, squares: 3, amountCents: 750 },
+      { userId: 12, squares: 1, amountCents: 250 },
+      { userId: 99, squares: 96, amountCents: 24_000 },
+    ]);
+  });
+
+  it("leftover cents go to the largest remainders, ties to the lower userId", () => {
+    const three = owners([["0,0", 3], ["0,1", 1], ["0,2", 2]]);
+    expect(refundShares(100, three, 10, "SHARE_OF_SOLD", 99).map((r) => r.amountCents)).toEqual([34, 33, 33]);
+    // 10 × 2/3 = 6 r2 and 10 × 1/3 = 3 r1: the one leftover cent goes to the bigger remainder.
+    const two = owners([["0,0", 5], ["0,1", 5], ["0,2", 4]]);
+    expect(refundShares(10, two, 10, "SHARE_OF_SOLD", 99)).toEqual([
+      { userId: 4, squares: 1, amountCents: 3 },
+      { userId: 5, squares: 2, amountCents: 7 },
+    ]);
+  });
+
+  it("always adds up to the refund exactly", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const o = new Map<string, number>();
+      for (let i = 0; i < 1 + (seed % 25); i++) o.set(`${Math.floor(i / 5)},${i % 5}`, 1 + ((seed * (i + 7)) % 6));
+      const refund = (seed * 7919) % 100_000;
+      for (const mode of ["SHARE_OF_SOLD", "FULL_BOARD"] as const) {
+        const rows = refundShares(refund, o, 5, mode, 42);
+        expect(sum(rows)).toBe(refund === 0 ? 0 : refund);
+      }
+    }
+  });
+
+  it("nothing to refund means no shares", () => {
+    expect(refundShares(0, owners([["0,0", 1]]), 10, "SHARE_OF_SOLD", 99)).toEqual([]);
   });
 });

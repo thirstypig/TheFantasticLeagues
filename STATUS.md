@@ -39,7 +39,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - Hardening: roster version guard, IL and keeper fixes, coverage floor, real-Postgres standings tests (#500–#523)
 
 ## In progress
-- Football Squares (/squares): PR 1 of 5 live (tables and board math). PR 2 live: the whole server (boards, invites, picks, lock, scores, money, game list). PR 3 (in review): the first screens: your boards, new board (ESPN game list or enter one yourself), share link, invite page with email sign-in link, payment handles, and the board where you pick squares. Hidden: only admins and SQUARES_TESTERS emails until SQUARES_OPEN=true. Before launch, Supabase Redirect URLs must allow /squares/join/** or the sign-in email lands on the home page. Next: PR 4, lock, scores and money screens
+- Football Squares (/squares): PR 1 of 5 live (tables and board math). PR 2 live: the whole server (boards, invites, picks, lock, scores, money, game list). PR 3 live (#578): the first screens: your boards, new board (ESPN game list or enter one yourself), share link, invite page with email sign-in link, payment handles, and the board where you pick squares. Hidden: only admins and SQUARES_TESTERS emails until SQUARES_OPEN=true. Before launch, Supabase Redirect URLs must allow /squares/join/** or the sign-in email lands on the home page. PR 4a (in review): an unsold Final is refunded, split by squares bought (on a full-board prize the unsold squares count as the commissioner's); no schema change. Next: PR 4b, lock, scores and money screens
 - Past seasons archive (2003–2025): data cleanup. 8,098 roster names in the player check, 244 still need a person to decide (the commissioner now has All teams access). Re-scoring is on hold until the rosters are complete
 
 ## Open bugs / known issues
@@ -53,7 +53,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 2. Public auction-keeper leagues (not scheduled)
 
 ## Decisions changed recently
-- 2026-12-21: Football Squares, unsold Final: the leftover prize is refunded, split by squares bought (not built yet)
+- 2026-12-21: Football Squares, unsold Final: the leftover prize is refunded, split by squares bought (built in PR 4a)
 - 2026-12-21: Football Squares legal question cleared by James; build started. The app records who owes whom and never moves money
 - 2026-11-24: Archive seasons read from the season's own workbook; the next year's "End of Season" copy can include offseason trades. Commissioner decisions on the player check are final, like the admin's; other owners can decide only their own team
 - 2026-11-19: 2026 P4/P7 ±1 differences from OnRoto are OnRoto errors (todo #331)

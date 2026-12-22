@@ -331,13 +331,43 @@ describe.skipIf(!DB_OK)("squares routes — real Postgres", () => {
       expect(fin.body.status).toBe("FINAL");
       expect(fin.body.prizes.refundCents).toBe(1200);
       const rows = await prizeRows(id);
+      // The unsold Final's $12 goes back by squares bought: $4 each; the commissioner keeps theirs (no row).
       expect(rows.map((r) => [r.period, r.toUserId, r.amountCents, r.status])).toEqual([
         ["Q1", users.p1.id, 600, "NOT_PAID"],
         ["HALF", users.p2.id, 600, "NOT_PAID"],
+        ["FINAL", users.p1.id, 400, "NOT_PAID"],
+        ["FINAL", users.p2.id, 400, "NOT_PAID"],
       ]);
       for (const r of rows) expect(r.fromUserId).toBe(users.comm.id);
       expect((await prisma.squaresBoard.findUniqueOrThrow({ where: { id } })).status).toBe("FINAL");
       expect(await prisma.auditLog.count({ where: { action: "SQUARES_SCORE", resourceId: String(id) } })).toBe(4);
+    });
+
+    it("a Final corrected from an unsold square to a sold one voids the refunds and pays the winner", async () => {
+      const id = await lockedBoard();
+      await score(id, "Q1", 10, 3); // p1
+      await score(id, "HALF", 14, 17); // p2
+      await score(id, "Q3", 20, 20); // (0,0) unsold → rolls $6 into the Final
+      await score(id, "FINAL", 22, 22); // (2,2) unsold → $18 back, $6 each
+      expect((await prizeRows(id)).filter((r) => r.period === "FINAL").map((r) => [r.toUserId, r.amountCents])).toEqual([
+        [users.p1.id, 600],
+        [users.p2.id, 600],
+      ]);
+      const money = await as("p1").get(`/api/squares/boards/${id}/money`);
+      expect(money.body.prizes.refunds).toEqual(
+        [users.p1.id, users.p2.id, users.comm.id]
+          .sort((a, b) => a - b)
+          .map((userId) => ({ userId, squares: 1, amountCents: 600, displayName: expect.any(String) })),
+      );
+
+      await score(id, "FINAL", 24, 17); // (7,4) p2 wins the whole $18
+      const finals = (await prizeRows(id)).filter((r) => r.period === "FINAL");
+      expect(finals.map((r) => [r.toUserId, r.amountCents, r.status])).toEqual([
+        [users.p1.id, 600, "VOID"],
+        [users.p2.id, 600, "VOID"],
+        [users.p2.id, 1800, "NOT_PAID"],
+      ]);
+      expect((await as("p1").get(`/api/squares/boards/${id}/money`)).body.prizes.refunds).toEqual([]);
     });
 
     it("a corrected score voids the old prize row with a note and adds the new one; a row that still matches is kept", async () => {
