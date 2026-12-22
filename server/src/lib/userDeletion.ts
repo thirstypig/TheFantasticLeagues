@@ -147,7 +147,8 @@ export async function findDeletionBlock(
  * email becomes `deleted-<id>@deleted.invalid`, name "Deleted player", and
  * photo, payment handles, sign-in links, password and reset token are cleared.
  * Their profile, sessions, push subscriptions, notification settings and usage
- * metrics are deleted, and their name on Squares boards is overwritten. Squares
+ * metrics are deleted, as are pending league invites and marketing-list rows
+ * for their address, and their name on Squares boards is overwritten. Squares
  * claims, scores and payments stay, so other people's boards don't change.
  *
  * The block check runs inside the transaction, so a block found there rolls
@@ -191,6 +192,10 @@ export async function anonymizeUserWithAudit(
     await tx.pushSubscription.deleteMany({ where: { userId: user.id } });
     await tx.notificationPreference.deleteMany({ where: { userId: user.id } });
     await tx.userMetrics.deleteMany({ where: { userId: user.id } });
+    // Rows keyed by the address itself, not the user id: pending league invites
+    // and the marketing list. Case-insensitive, as both store what was typed.
+    await tx.leagueInvite.deleteMany({ where: { email: { equals: user.email, mode: "insensitive" } } });
+    await tx.subscriber.deleteMany({ where: { email: { equals: user.email, mode: "insensitive" } } });
 
     await tx.user.update({
       where: { id: user.id },
@@ -219,4 +224,19 @@ export async function anonymizeUserWithAudit(
   );
 
   return { userId: user.id, emailHash, deletedAt: log.deletedAt, logId: log.id };
+}
+
+/**
+ * After the erase and before the Supabase sign-in user is gone, any request
+ * the person makes (the 30-second session heartbeat is enough) signs in, finds
+ * no user with their email and auto-creates a fresh one. Once the Supabase user
+ * is deleted, remove that row: by then any User with the original email can
+ * only be such a re-creation, because the erased row's email was replaced.
+ * Returns the removed id, or null if there was none.
+ */
+export async function removeRecreatedUser(originalEmail: string): Promise<number | null> {
+  const stray = await prisma.user.findUnique({ where: { email: originalEmail }, select: { id: true } });
+  if (!stray) return null;
+  await deleteUserWithAudit(stray.id, { reason: "self_delete_recreated" });
+  return stray.id;
 }

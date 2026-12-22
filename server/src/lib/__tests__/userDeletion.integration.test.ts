@@ -9,6 +9,7 @@ if (!process.env.IP_HASH_SECRET || process.env.IP_HASH_SECRET.length < 32) {
 const {
   anonymizeUserWithAudit,
   findDeletionBlock,
+  removeRecreatedUser,
   AccountDeletionBlockedError,
   DELETED_USER_NAME,
   deletedUserEmail,
@@ -73,6 +74,7 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
 
   afterAll(async () => {
     await prisma.squaresBoard.deleteMany({ where: { commissionerUserId: { in: userIds } } });
+    await prisma.subscriber.deleteMany({ where: { email: { startsWith: tag, mode: "insensitive" } } });
     await prisma.league.deleteMany({ where: { franchiseId } });
     await prisma.franchise.deleteMany({ where: { id: franchiseId } });
     await prisma.userDeletionLog.deleteMany({ where: { userId: { in: userIds } } });
@@ -88,6 +90,18 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
       data: { userId: guest.id, endpoint: `https://push.example/${tag}`, p256dh: "k", auth: "a" },
     });
     await prisma.notificationPreference.create({ data: { userId: guest.id } });
+    // Rows keyed by the address, stored in whatever case was typed.
+    const league = await prisma.league.create({
+      data: { name: `${tag} invite league`, season: 2027, draftMode: "AUCTION", franchiseId },
+    });
+    await prisma.leagueInvite.create({
+      data: { leagueId: league.id, email: guest.email.toUpperCase(), invitedBy: comm.id, expiresAt: new Date(Date.now() + 864e5) },
+    });
+    await prisma.leagueInvite.create({
+      data: { leagueId: league.id, email: comm.email, invitedBy: comm.id, expiresAt: new Date(Date.now() + 864e5) },
+    });
+    await prisma.subscriber.create({ data: { email: guest.email } });
+    await prisma.subscriber.create({ data: { email: comm.email } });
 
     // A finished board the guest played on and was paid from.
     const board = await newBoard(comm.id, "FINAL");
@@ -142,9 +156,19 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
     expect(log.emailHash).not.toContain("@");
     expect(log.metadata).toMatchObject({ method: "anonymize" });
 
-    // The original email is free again: signing in later makes a fresh account.
+    expect(await prisma.leagueInvite.count({ where: { email: { equals: guest.email, mode: "insensitive" } } })).toBe(0);
+    expect(await prisma.leagueInvite.count({ where: { email: comm.email } })).toBe(1);
+    expect(await prisma.subscriber.count({ where: { email: guest.email } })).toBe(0);
+    expect(await prisma.subscriber.count({ where: { email: comm.email } })).toBe(1);
+
+    // The original email is free again: a request in flight re-creates an account...
     const fresh = await newUser("guest");
     expect(fresh.id).not.toBe(guest.id);
+    // ...which is removed once the sign-in is gone; the erased row stays.
+    expect(await removeRecreatedUser(guest.email)).toBe(fresh.id);
+    expect(await prisma.user.count({ where: { id: fresh.id } })).toBe(0);
+    expect(await prisma.user.count({ where: { id: guest.id } })).toBe(1);
+    expect(await removeRecreatedUser(guest.email)).toBeNull();
   });
 
   it("allows a commissioner whose boards are all final or cancelled", async () => {

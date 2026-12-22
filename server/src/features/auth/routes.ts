@@ -8,6 +8,7 @@ import {
   AccountDeletionBlockedError,
   anonymizeUserWithAudit,
   findDeletionBlock,
+  removeRecreatedUser,
 } from "../../lib/userDeletion.js";
 import { asyncHandler } from "../../middleware/asyncHandler.js";
 import { validateBody } from "../../middleware/validate.js";
@@ -229,6 +230,15 @@ export async function handleDeleteAccount(req: Request, res: Response) {
       { userId, error: sbError.message },
       "Account erased but the Supabase sign-in user was not deleted; delete it in the Supabase dashboard",
     );
+  } else {
+    // Requests in flight between the two steps may have re-created the account
+    // under the original email and cached it: drop both.
+    clearUserCache();
+    try {
+      await removeRecreatedUser(req.user!.email);
+    } catch (err) {
+      logger.error({ userId, error: String(err) }, "Account erased but a re-created account with the same email was not removed");
+    }
   }
 
   return res.json({ deleted: true });

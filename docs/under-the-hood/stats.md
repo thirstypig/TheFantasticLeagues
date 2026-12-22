@@ -21,24 +21,24 @@ updated: 2026-12-22
 > — see the roadmap and the changelog. Nothing on this page should be used to feel
 > productive.
 
-*Generated 2026-12-22 from 2,034 git-tracked files.*
+*Generated 2026-12-22 from 2,040 git-tracked files.*
 
 ## Code
 
 | Type | Files | Lines |
 |---|---:|---:|
-| `.ts` | 742 | 125,539 |
-| `.tsx` | 416 | 99,501 |
+| `.ts` | 743 | 125,824 |
+| `.tsx` | 420 | 99,888 |
 | `.md` | 589 | 72,780 |
 | `.json` | 36 | 37,100 |
-| `.css` | 18 | 2,913 |
+| `.css` | 19 | 2,927 |
 | `.sql` | 51 | 2,613 |
 | `.prisma` | 1 | 1,918 |
 | `.mjs` | 11 | 1,796 |
 | `.js` | 9 | 1,280 |
 | `.cjs` | 4 | 650 |
 | `.yml` | 2 | 201 |
-| **All tracked** | **2,030** | **375,062** |
+| **All tracked** | **2,036** | **375,748** |
 
 <sub>Excludes the 4 files this script generates — they are output, not authored work, and counting them would make this report unable to converge on its own line total.</sub>
 

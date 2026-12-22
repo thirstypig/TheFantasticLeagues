@@ -24,7 +24,12 @@ vi.mock("../../../lib/userDeletion.js", () => {
       super("blocked");
     }
   }
-  return { AccountDeletionBlockedError, anonymizeUserWithAudit: vi.fn(), findDeletionBlock: vi.fn() };
+  return {
+    AccountDeletionBlockedError,
+    anonymizeUserWithAudit: vi.fn(),
+    findDeletionBlock: vi.fn(),
+    removeRecreatedUser: vi.fn(),
+  };
 });
 vi.mock("../../../middleware/auth.js", () => ({
   clearUserCache: vi.fn(),
@@ -47,7 +52,12 @@ import {
   handleDeleteAccount,
   deleteAccountSchema,
 } from "../routes.js";
-import { AccountDeletionBlockedError, anonymizeUserWithAudit, findDeletionBlock } from "../../../lib/userDeletion.js";
+import {
+  AccountDeletionBlockedError,
+  anonymizeUserWithAudit,
+  findDeletionBlock,
+  removeRecreatedUser,
+} from "../../../lib/userDeletion.js";
 import { prisma } from "../../../db/prisma.js";
 import { supabaseAdmin } from "../../../lib/supabase.js";
 import { logger } from "../../../lib/logger.js";
@@ -440,9 +450,30 @@ describe("handleDeleteAccount", () => {
     expect((anonymizeUserWithAudit as any).mock.invocationCallOrder[0]).toBeLessThan(
       mockSupabase.auth.admin.deleteUser.mock.invocationCallOrder[0],
     );
-    expect(clearUserCache).toHaveBeenCalled();
+    expect(clearUserCache).toHaveBeenCalledTimes(2);
+    // A re-created account is removed only after the sign-in is gone.
+    expect(removeRecreatedUser).toHaveBeenCalledWith("guest@example.com");
+    expect(mockSupabase.auth.admin.deleteUser.mock.invocationCallOrder[0]).toBeLessThan(
+      (removeRecreatedUser as any).mock.invocationCallOrder[0],
+    );
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({ deleted: true });
+  });
+
+  it("still succeeds, and logs, when removing a re-created account fails", async () => {
+    mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: "sb-uuid" } }, error: null });
+    (anonymizeUserWithAudit as any).mockResolvedValue({ logId: 1 });
+    mockSupabase.auth.admin.deleteUser.mockResolvedValue({ error: null });
+    (removeRecreatedUser as any).mockRejectedValue(new Error("restrict"));
+
+    const res = mockRes();
+    await handleDeleteAccount(deleteReq(), res);
+
+    expect(res.body).toEqual({ deleted: true });
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 402 }),
+      expect.stringContaining("re-created account"),
+    );
   });
 
   it("answers 409 with the reason when blocked, and leaves the sign-in alone", async () => {
@@ -476,6 +507,8 @@ describe("handleDeleteAccount", () => {
     await handleDeleteAccount(deleteReq(), res);
 
     expect(res.body).toEqual({ deleted: true });
+    // The sign-in still exists, so a later sign-in is legitimate: leave it.
+    expect(removeRecreatedUser).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 402, error: "boom" }),
       expect.stringContaining("Supabase sign-in user was not deleted"),
