@@ -9,17 +9,19 @@ const GLYPHS: Record<PrimaryTabKey, GlyphKind> = {
   players: "players",
   league: "trophy",
   archive: "archive",
+  squares: "grid",
 };
 
 interface MobileTabBarProps {
   myTeamCode?: string | null;
+  squaresOnly?: boolean;
 }
 
-/** Fixed bottom bar: Today, My Team, Players, League, Archive. */
-export function MobileTabBar({ myTeamCode }: MobileTabBarProps) {
+/** Fixed bottom bar: Today, My Team, Players, League, Archive (just Squares for a squares-only person). */
+export function MobileTabBar({ myTeamCode, squaresOnly }: MobileTabBarProps) {
   const nav = useNavigate();
   const { pathname } = useLocation();
-  const tabs = buildPrimaryTabs({ myTeamCode });
+  const tabs = buildPrimaryTabs({ myTeamCode, squaresOnly });
   const active = activeTabFor(pathname, myTeamCode);
 
   return (

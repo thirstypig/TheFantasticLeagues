@@ -16,6 +16,7 @@
 import React from "react";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { MobileShell } from "./MobileShell";
+import { SquaresOnlyFrame } from "../components/SquaresOnlyFrame";
 
 interface MobileLayoutGateProps {
   children: React.ReactNode;
@@ -28,6 +29,8 @@ interface MobileLayoutGateProps {
 
 export function MobileLayoutGate({ children, desktopChrome: DesktopChrome }: MobileLayoutGateProps) {
   const isMobile = useMediaQuery("(max-width: 767px)");
+  // MobileShell applies the squares-only frame itself: it can swap in a twin
+  // page instead of `children`, and the frame must cover that page too.
   if (isMobile) return <MobileShell>{children}</MobileShell>;
-  return <DesktopChrome>{children}</DesktopChrome>;
+  return <DesktopChrome><SquaresOnlyFrame>{children}</SquaresOnlyFrame></DesktopChrome>;
 }

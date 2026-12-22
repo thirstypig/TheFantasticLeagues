@@ -15,6 +15,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useLeague } from "../../contexts/LeagueContext";
 import { ACCOUNT_LINKS, activeTabFor, buildPrimaryTabs } from "../../lib/navModel";
+import { useSquaresOnly } from "../../hooks/useSquaresOnly";
 import { Glass, SectionLabel } from "./atoms";
 import "./aurora.css";
 
@@ -58,12 +59,13 @@ export default function AuroraShell({ children }: { children: React.ReactNode })
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const tabs = useMemo(() => buildPrimaryTabs({ myTeamCode }), [myTeamCode]);
+  const squaresOnly = useSquaresOnly() === true;
+  const tabs = useMemo(() => buildPrimaryTabs({ myTeamCode, squaresOnly }), [myTeamCode, squaresOnly]);
   const activeKey = activeTabFor(location.pathname, myTeamCode);
   const accountLinks = ACCOUNT_LINKS(Boolean(user?.isAdmin));
 
-  const currentLeague = leagues?.find((l: LeagueListItem) => l.id === leagueId);
-  const leagueName = currentLeague?.name ?? "The Fantastic Leagues";
+  const currentLeague = squaresOnly ? undefined : leagues?.find((l: LeagueListItem) => l.id === leagueId);
+  const leagueName = squaresOnly ? "Football Squares" : currentLeague?.name ?? "The Fantastic Leagues";
 
   async function handleLogout() {
     setAccountOpen(false);
@@ -141,7 +143,7 @@ export default function AuroraShell({ children }: { children: React.ReactNode })
         {/* League / season label (switching lives in the account popover) */}
         <div style={{ margin: "14px 4px 0", fontSize: 13, color: "var(--am-text-muted)" }}>
           {leagueName}
-          {currentSeason ? ` · ${currentSeason}` : ""}
+          {currentLeague && currentSeason ? ` · ${currentSeason}` : ""}
         </div>
 
         <nav
@@ -218,7 +220,7 @@ export default function AuroraShell({ children }: { children: React.ReactNode })
                   {user?.email ?? "Signed in"}
                 </div>
 
-                {leagues && leagues.length > 1 && (
+                {!squaresOnly && leagues && leagues.length > 1 && (
                   <>
                     <SectionLabel>Switch League</SectionLabel>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 12 }}>

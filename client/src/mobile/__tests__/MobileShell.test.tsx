@@ -1,13 +1,16 @@
 /**
  * MobileShell — bottom tab bar, account sheet, no drawer.
  */
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileShell } from "../MobileShell";
+import { fetchJsonApi } from "../../api/base";
+import { resetSquaresOnlyProbes } from "../../hooks/useSquaresOnly";
 
 const logout = vi.fn().mockResolvedValue(undefined);
 let isAdmin = false;
+let memberships: { leagueId: string; role: string }[] = [{ leagueId: "20", role: "OWNER" }];
 
 vi.mock("../../contexts/ThemeContext", () => ({
   useTheme: () => ({ theme: "light", preference: "system", setPreference: vi.fn(), toggleTheme: vi.fn() }),
@@ -33,8 +36,13 @@ vi.mock("../../pages/today/useTodayData", () => ({
   }),
 }));
 
+vi.mock("../../api/base", async () => ({
+  ...(await vi.importActual<Record<string, unknown>>("../../api/base")),
+  fetchJsonApi: vi.fn(() => Promise.reject(new Error("not stubbed"))),
+}));
+
 vi.mock("../../auth/AuthProvider", () => ({
-  useAuth: () => ({ user: { id: 1, isAdmin }, loading: false, logout }),
+  useAuth: () => ({ user: { id: 1, isAdmin, memberships }, loading: false, logout }),
 }));
 
 function renderShell(pathname = "/ai") {
@@ -49,7 +57,9 @@ function renderShell(pathname = "/ai") {
 
 beforeEach(() => {
   isAdmin = false;
+  memberships = [{ leagueId: "20", role: "OWNER" }];
   logout.mockClear();
+  resetSquaresOnlyProbes();
 });
 
 describe("MobileShell — bottom tab bar", () => {
@@ -174,6 +184,16 @@ describe("MobileShell — account sheet", () => {
 });
 
 describe("MobileShell — routes", () => {
+  it("a squares-only person gets just the Squares tab and never sees the Today twin page", async () => {
+    memberships = [];
+    vi.mocked(fetchJsonApi).mockResolvedValue({ boards: [] });
+    renderShell("/");
+    expect(screen.queryByRole("heading", { level: 1, name: "Today" })).not.toBeInTheDocument();
+    const bar = screen.getByTestId("mobile-tab-bar");
+    await waitFor(() => expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual(["Squares"]));
+    expect(screen.queryByRole("heading", { level: 1, name: "Today" })).not.toBeInTheDocument();
+  });
+
   it("renders TodayPage at /", () => {
     renderShell("/");
     expect(screen.getByRole("heading", { level: 1, name: "Today" })).toBeInTheDocument();

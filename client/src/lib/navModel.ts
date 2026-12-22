@@ -3,14 +3,17 @@
  * desktop and mobile shells render from this so they cannot drift apart.
  */
 
-export type PrimaryTabKey = "today" | "myTeam" | "players" | "league" | "archive";
+export type PrimaryTabKey = "today" | "myTeam" | "players" | "league" | "archive" | "squares";
 export type NavLink = { to: string; label: string };
 export type NavSection = { title: string; links: NavLink[] };
 
 export function buildPrimaryTabs(args: {
   myTeamCode: string | null | undefined;
+  /** Someone here only for Football Squares (see useSquaresOnly) gets just that tab. */
+  squaresOnly?: boolean;
 }): { key: PrimaryTabKey; label: string; to: string }[] {
-  const { myTeamCode } = args;
+  const { myTeamCode, squaresOnly } = args;
+  if (squaresOnly) return [{ key: "squares", label: "Squares", to: "/squares" }];
   return [
     { key: "today", label: "Today", to: "/" },
     { key: "myTeam", label: "My Team", to: myTeamCode ? `/teams/${myTeamCode}` : "/teams" },
@@ -59,6 +62,7 @@ export function activeTabFor(
   }
   if (pathname === "/players" || pathname.startsWith("/players/")) return "players";
   if (pathname === "/archive" || pathname.startsWith("/archive/")) return "archive";
+  if (pathname === "/squares" || pathname.startsWith("/squares/")) return "squares";
   if (LEAGUE_PREFIXES.some((p) => isUnder(pathname, p))) return "league";
   return null;
 }
@@ -190,4 +194,12 @@ export function ACCOUNT_LINKS(isAdmin: boolean): NavLink[] {
     links.push({ to: "/admin/style-bible", label: "Style Bible" });
   }
   return links;
+}
+
+// Pages a squares-only person may open: Squares, their account and help, and
+// the ways into a fantasy league (an invite link, creating one, browsing).
+const SQUARES_ONLY_PATHS = ["/squares", "/profile", "/guide", "/about", "/join", "/create-league", "/discover"];
+
+export function squaresOnlyPathAllowed(pathname: string): boolean {
+  return SQUARES_ONLY_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
