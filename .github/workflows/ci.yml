@@ -103,14 +103,14 @@ jobs:
         #
         # standingsRealDb is scoped (creates and deletes only its own rows), so it
         # doesn't depend on the ordering above, but sequential keeps it simple.
-        run: cd server && npx vitest run --no-file-parallelism src/features/draft/__tests__/draftIntegration.test.ts src/features/transactions/services/__tests__/ilFeeService.integration.test.ts src/features/standings/__tests__/standingsRealDb.integration.test.ts src/features/squares/__tests__/squaresRoutes.integration.test.ts
+        run: cd server && npx vitest run --no-file-parallelism src/features/draft/__tests__/draftIntegration.test.ts src/features/transactions/services/__tests__/ilFeeService.integration.test.ts src/features/standings/__tests__/standingsRealDb.integration.test.ts src/features/squares/__tests__/squaresRoutes.integration.test.ts src/lib/__tests__/userDeletion.integration.test.ts
 
-      - name: Squares on one connection (as in production)
+      - name: Squares and account erasure on one connection (as in production)
         # Production runs with connection_limit=1. A query made outside an open
         # transaction then waits forever for the connection that transaction holds.
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/fbst_test?connection_limit=1
-        run: cd server && npx vitest run src/features/squares/__tests__/squaresRoutes.integration.test.ts
+        run: cd server && npx vitest run --no-file-parallelism src/features/squares/__tests__/squaresRoutes.integration.test.ts src/lib/__tests__/userDeletion.integration.test.ts
 
   audit:
     runs-on: ubuntu-latest

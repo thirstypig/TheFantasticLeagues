@@ -3,7 +3,12 @@ import { z } from "zod";
 import { prisma } from "../../db/prisma.js";
 import { supabaseAdmin } from "../../lib/supabase.js";
 import { logger } from "../../lib/logger.js";
-import { evictUserCache, requireAuth } from "../../middleware/auth.js";
+import { clearUserCache, evictUserCache, requireAuth } from "../../middleware/auth.js";
+import {
+  AccountDeletionBlockedError,
+  anonymizeUserWithAudit,
+  findDeletionBlock,
+} from "../../lib/userDeletion.js";
 import { asyncHandler } from "../../middleware/asyncHandler.js";
 import { validateBody } from "../../middleware/validate.js";
 import { CommissionerService } from "../commissioner/services/CommissionerService.js";
@@ -178,6 +183,57 @@ export async function handleUpdateProfile(req: Request, res: Response) {
   return res.json({ user: updated });
 }
 
+// --- Account deletion (self-serve) ---
+
+/** Whether the signed-in person may delete their account, and if not, why. */
+export async function handleGetAccountDeletion(req: Request, res: Response) {
+  const block = await findDeletionBlock(prisma, { id: req.user!.id, isAdmin: req.user!.isAdmin });
+  return res.json({ allowed: block === null, block });
+}
+
+export const deleteAccountSchema = z.object({ confirm: z.literal(true) });
+
+/**
+ * Erase the signed-in person (see anonymizeUserWithAudit), then delete their
+ * Supabase sign-in user so the same email starts fresh next time. The app data
+ * goes first: if the Supabase call then fails, the person is already erased
+ * and a later sign-in only creates a new, empty account; the reverse order
+ * could leave their data behind with no way for them to sign in and retry.
+ */
+export async function handleDeleteAccount(req: Request, res: Response) {
+  const userId = req.user!.id;
+  const token = (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
+
+  // The Supabase id is needed for the second step; read it before erasing.
+  const { data, error } = await supabaseAdmin.auth.getUser(token);
+  const sbUserId = data?.user?.id;
+  if (error || !sbUserId) {
+    return res.status(401).json({ error: "Please sign in again, then try once more." });
+  }
+
+  try {
+    await anonymizeUserWithAudit(userId, { reason: "self_delete" });
+  } catch (err) {
+    if (err instanceof AccountDeletionBlockedError) {
+      return res.status(409).json({ error: "This account can't be deleted yet.", block: err.block });
+    }
+    throw err;
+  }
+
+  // Cached sign-ins on other devices still point at this user id: drop them all.
+  clearUserCache();
+
+  const { error: sbError } = await supabaseAdmin.auth.admin.deleteUser(sbUserId);
+  if (sbError) {
+    logger.error(
+      { userId, error: sbError.message },
+      "Account erased but the Supabase sign-in user was not deleted; delete it in the Supabase dashboard",
+    );
+  }
+
+  return res.json({ deleted: true });
+}
+
 // --- Route wiring ---
 
 router.get("/health", handleAuthHealth);
@@ -185,6 +241,8 @@ router.get("/me", asyncHandler(handleGetMe));
 
 router.post("/logout", handleLogout);
 router.patch("/profile", requireAuth, validateBody(updateProfileSchema), asyncHandler(handleUpdateProfile));
+router.get("/account-deletion", requireAuth, asyncHandler(handleGetAccountDeletion));
+router.post("/delete-account", requireAuth, validateBody(deleteAccountSchema), asyncHandler(handleDeleteAccount));
 
 if (process.env.ENABLE_DEV_LOGIN === "true" && process.env.NODE_ENV !== "production") {
   if (!process.env.DEV_LOGIN_PASSWORD) {

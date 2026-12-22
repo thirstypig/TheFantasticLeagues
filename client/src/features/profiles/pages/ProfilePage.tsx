@@ -12,6 +12,7 @@ import {
   type UserProfileData,
 } from "../api";
 import { NotificationSettings } from "../../notifications";
+import DeleteAccount from "../components/DeleteAccount";
 import { useTheme, type ThemePreference } from "../../../contexts/ThemeContext";
 
 const MLB_TEAMS = [
@@ -482,6 +483,8 @@ export default function ProfilePage() {
           <h2 className="text-lg font-semibold text-[var(--lg-text-heading)] mb-4">Push Notifications</h2>
           <NotificationSettings />
         </div>
+
+        <DeleteAccount />
       </div>
     </div>
   );

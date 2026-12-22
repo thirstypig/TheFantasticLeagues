@@ -10,7 +10,7 @@ vi.mock("../../../lib/supabase.js", () => ({
   supabaseAdmin: {
     auth: {
       getUser: vi.fn(),
-      admin: { listUsers: vi.fn(), updateUserById: vi.fn(), createUser: vi.fn() },
+      admin: { listUsers: vi.fn(), updateUserById: vi.fn(), createUser: vi.fn(), deleteUser: vi.fn() },
     },
   },
 }));
@@ -18,7 +18,16 @@ vi.mock("../../../lib/supabase.js", () => ({
 vi.mock("../../../lib/logger.js", () => ({
   logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
+vi.mock("../../../lib/userDeletion.js", () => {
+  class AccountDeletionBlockedError extends Error {
+    constructor(public block: unknown) {
+      super("blocked");
+    }
+  }
+  return { AccountDeletionBlockedError, anonymizeUserWithAudit: vi.fn(), findDeletionBlock: vi.fn() };
+});
 vi.mock("../../../middleware/auth.js", () => ({
+  clearUserCache: vi.fn(),
   evictUserCache: vi.fn(),
   requireAuth: vi.fn((_req: any, _res: any, next: any) => next()),
 }));
@@ -29,11 +38,20 @@ vi.mock("../../../middleware/validate.js", () => ({
   validateBody: () => vi.fn((_req: any, _res: any, next: any) => next()),
 }));
 
-import { handleAuthHealth, handleGetMe, handleDevLogin, handleLogout } from "../routes.js";
+import {
+  handleAuthHealth,
+  handleGetMe,
+  handleDevLogin,
+  handleLogout,
+  handleGetAccountDeletion,
+  handleDeleteAccount,
+  deleteAccountSchema,
+} from "../routes.js";
+import { AccountDeletionBlockedError, anonymizeUserWithAudit, findDeletionBlock } from "../../../lib/userDeletion.js";
 import { prisma } from "../../../db/prisma.js";
 import { supabaseAdmin } from "../../../lib/supabase.js";
 import { logger } from "../../../lib/logger.js";
-import { evictUserCache } from "../../../middleware/auth.js";
+import { clearUserCache, evictUserCache } from "../../../middleware/auth.js";
 
 const mockPrisma = prisma as any;
 const mockSupabase = supabaseAdmin as any;
@@ -371,5 +389,103 @@ describe("handleLogout", () => {
 
     expect(evictUserCache).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({ success: true });
+  });
+});
+
+// ─── Account deletion ────────────────────────────────────────────────
+
+describe("handleGetAccountDeletion", () => {
+  it("says allowed when nothing blocks, checking the signed-in person", async () => {
+    (findDeletionBlock as any).mockResolvedValue(null);
+    const res = mockRes();
+    await handleGetAccountDeletion(mockReq({ id: 402, isAdmin: false }), res);
+    expect(findDeletionBlock).toHaveBeenCalledWith(prisma, { id: 402, isAdmin: false });
+    expect(res.body).toEqual({ allowed: true, block: null });
+  });
+
+  it("returns the block when there is one", async () => {
+    const block = { reason: "open_boards", boards: [{ id: 7, title: "Big Game" }] };
+    (findDeletionBlock as any).mockResolvedValue(block);
+    const res = mockRes();
+    await handleGetAccountDeletion(mockReq({ id: 402, isAdmin: false }), res);
+    expect(res.body).toEqual({ allowed: false, block });
+  });
+});
+
+describe("deleteAccountSchema", () => {
+  it("requires confirm: true exactly", () => {
+    expect(deleteAccountSchema.safeParse({ confirm: true }).success).toBe(true);
+    expect(deleteAccountSchema.safeParse({ confirm: "true" }).success).toBe(false);
+    expect(deleteAccountSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("handleDeleteAccount", () => {
+  function deleteReq() {
+    return { user: { id: 402, email: "guest@example.com", isAdmin: false }, headers: { authorization: "Bearer tok-1" } } as any;
+  }
+
+  it("erases the app account, then the Supabase sign-in, and drops cached sign-ins", async () => {
+    mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: "sb-uuid" } }, error: null });
+    (anonymizeUserWithAudit as any).mockResolvedValue({ logId: 1 });
+    mockSupabase.auth.admin.deleteUser.mockResolvedValue({ error: null });
+
+    const res = mockRes();
+    await handleDeleteAccount(deleteReq(), res);
+
+    expect(mockSupabase.auth.getUser).toHaveBeenCalledWith("tok-1");
+    expect(anonymizeUserWithAudit).toHaveBeenCalledWith(402, { reason: "self_delete" });
+    expect(mockSupabase.auth.admin.deleteUser).toHaveBeenCalledWith("sb-uuid");
+    // App data first: a Supabase failure must never leave the data behind.
+    expect((anonymizeUserWithAudit as any).mock.invocationCallOrder[0]).toBeLessThan(
+      mockSupabase.auth.admin.deleteUser.mock.invocationCallOrder[0],
+    );
+    expect(clearUserCache).toHaveBeenCalled();
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ deleted: true });
+  });
+
+  it("answers 409 with the reason when blocked, and leaves the sign-in alone", async () => {
+    mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: "sb-uuid" } }, error: null });
+    const block = { reason: "league" };
+    (anonymizeUserWithAudit as any).mockRejectedValue(new (AccountDeletionBlockedError as any)(block));
+
+    const res = mockRes();
+    await handleDeleteAccount(deleteReq(), res);
+
+    expect(res.statusCode).toBe(409);
+    expect(res.body.block).toEqual(block);
+    expect(mockSupabase.auth.admin.deleteUser).not.toHaveBeenCalled();
+    expect(clearUserCache).not.toHaveBeenCalled();
+  });
+
+  it("answers 401 and erases nothing when the sign-in can't be read", async () => {
+    mockSupabase.auth.getUser.mockResolvedValue({ data: { user: null }, error: { message: "expired" } });
+    const res = mockRes();
+    await handleDeleteAccount(deleteReq(), res);
+    expect(res.statusCode).toBe(401);
+    expect(anonymizeUserWithAudit).not.toHaveBeenCalled();
+  });
+
+  it("still reports success but logs an error when the Supabase delete fails", async () => {
+    mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: "sb-uuid" } }, error: null });
+    (anonymizeUserWithAudit as any).mockResolvedValue({ logId: 1 });
+    mockSupabase.auth.admin.deleteUser.mockResolvedValue({ error: { message: "boom" } });
+
+    const res = mockRes();
+    await handleDeleteAccount(deleteReq(), res);
+
+    expect(res.body).toEqual({ deleted: true });
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 402, error: "boom" }),
+      expect.stringContaining("Supabase sign-in user was not deleted"),
+    );
+  });
+
+  it("rethrows unexpected errors", async () => {
+    mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: "sb-uuid" } }, error: null });
+    (anonymizeUserWithAudit as any).mockRejectedValue(new Error("db down"));
+    await expect(handleDeleteAccount(deleteReq(), mockRes())).rejects.toThrow("db down");
+    expect(mockSupabase.auth.admin.deleteUser).not.toHaveBeenCalled();
   });
 });

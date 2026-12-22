@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma.js";
 import { hashEmail } from "./ipHash.js";
 import { logger } from "./logger.js";
@@ -5,15 +6,20 @@ import { logger } from "./logger.js";
 /**
  * GDPR right-to-erasure with audit trail (plan R16).
  *
- * `UserDeletionLog` is the ONLY record that survives a user deletion — every
- * other user-related row is onDelete: Cascade. To preserve evidence of who
- * was deleted and why (for support, compliance audits, abuse investigation),
- * we write the log row *before* the cascade runs, in the same transaction.
+ * Two paths, both writing a `UserDeletionLog` row in the same transaction:
+ *
+ * - `anonymizeUserWithAudit` (what the app uses): keeps the User row as an
+ *   anonymous placeholder. Football Squares rows (claims, payments between
+ *   friends, scores, boards) point at the user with ON DELETE RESTRICT, and
+ *   deleting them would change other people's winners and money, so the row
+ *   stays and everything that identifies the person is cleared.
+ * - `deleteUserWithAudit` (scripts only): a real delete. It FAILS for anyone
+ *   with Squares history or a reply on a board card (RESTRICT links), and for
+ *   a league owner it cascades away their AuditLog rows and un-owns their team.
  *
  * **NEVER call `prisma.user.delete()` directly in application code.** That
- * skips the audit log and defeats R16. This helper is the only sanctioned
- * path. The email is hashed with HMAC before storage so we retain
- * correlation ability without storing plaintext PII after erasure.
+ * skips the audit log and defeats R16. The email is hashed with HMAC before
+ * storage so we retain correlation ability without storing plaintext PII.
  */
 
 export interface UserDeletionOptions {
@@ -80,4 +86,137 @@ export async function deleteUserWithAudit(
     deletedAt: result.deletedAt,
     logId: result.id,
   };
+}
+
+// ─── Anonymize (self-serve account deletion) ─────────────────────────────────
+
+export const DELETED_USER_NAME = "Deleted player";
+
+/** The placeholder email: unique per id, and `.invalid` can never receive mail. */
+export function deletedUserEmail(userId: number): string {
+  return `deleted-${userId}@deleted.invalid`;
+}
+
+export type DeletionBlock =
+  | { reason: "admin" }
+  | { reason: "league" }
+  | { reason: "open_boards"; boards: { id: number; title: string }[] };
+
+export class AccountDeletionBlockedError extends Error {
+  constructor(public readonly block: DeletionBlock) {
+    super(`account deletion blocked: ${block.reason}`);
+    this.name = "AccountDeletionBlockedError";
+  }
+}
+
+/**
+ * Why this person may not delete their own account, or null if they may.
+ * - Admins never self-delete (the admin list lives in env, and an admin
+ *   account deleting itself would lock the site's owner out).
+ * - Anyone in a fantasy league asks an admin: their team needs a new owner
+ *   first (decided 2026-12-22).
+ * - A commissioner must finish (or cancel) their open and locked Squares
+ *   boards: a board with nobody running it can never be locked or scored.
+ *
+ * Takes a client so the same check runs inside the deletion transaction.
+ */
+export async function findDeletionBlock(
+  db: Prisma.TransactionClient,
+  user: { id: number; isAdmin: boolean },
+): Promise<DeletionBlock | null> {
+  if (user.isAdmin) return { reason: "admin" };
+
+  const leagues = await db.leagueMembership.count({ where: { userId: user.id } });
+  const ownerships = await db.teamOwnership.count({ where: { userId: user.id } });
+  const ownedTeams = await db.team.count({ where: { ownerUserId: user.id } });
+  const franchises = await db.franchiseMembership.count({ where: { userId: user.id } });
+  if (leagues + ownerships + ownedTeams + franchises > 0) return { reason: "league" };
+
+  const boards = await db.squaresBoard.findMany({
+    where: { commissionerUserId: user.id, status: { in: ["OPEN", "LOCKED"] } },
+    select: { id: true, title: true },
+    orderBy: { id: "asc" },
+  });
+  if (boards.length > 0) return { reason: "open_boards", boards };
+
+  return null;
+}
+
+/**
+ * Erase a person while keeping their User row as an anonymous placeholder:
+ * email becomes `deleted-<id>@deleted.invalid`, name "Deleted player", and
+ * photo, payment handles, sign-in links, password and reset token are cleared.
+ * Their profile, sessions, push subscriptions, notification settings and usage
+ * metrics are deleted, and their name on Squares boards is overwritten. Squares
+ * claims, scores and payments stay, so other people's boards don't change.
+ *
+ * The block check runs inside the transaction, so a block found there rolls
+ * everything back (throws AccountDeletionBlockedError). Every query inside the
+ * transaction uses `tx`: production has one database connection, and a
+ * `prisma.` call here would wait forever for the connection `tx` holds.
+ *
+ * Does NOT delete the Supabase sign-in user; the caller does that afterwards.
+ */
+export async function anonymizeUserWithAudit(
+  userId: number,
+  options: UserDeletionOptions = {},
+): Promise<UserDeletionResult> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, email: true, isAdmin: true },
+  });
+  if (!user) {
+    throw new Error(`anonymizeUserWithAudit: user ${userId} not found`);
+  }
+
+  const emailHash = hashEmail(user.email);
+
+  const log = await prisma.$transaction(async (tx) => {
+    const block = await findDeletionBlock(tx, user);
+    if (block) throw new AccountDeletionBlockedError(block);
+
+    const created = await tx.userDeletionLog.create({
+      data: {
+        userId: user.id,
+        emailHash,
+        deletedBy: options.deletedBy ?? null,
+        reason: options.reason ?? null,
+        metadata: { ...(options.metadata ?? {}), method: "anonymize" },
+      },
+    });
+
+    await tx.squaresMember.updateMany({ where: { userId: user.id }, data: { displayName: DELETED_USER_NAME } });
+    await tx.userSession.deleteMany({ where: { userId: user.id } });
+    await tx.userProfile.deleteMany({ where: { userId: user.id } });
+    await tx.pushSubscription.deleteMany({ where: { userId: user.id } });
+    await tx.notificationPreference.deleteMany({ where: { userId: user.id } });
+    await tx.userMetrics.deleteMany({ where: { userId: user.id } });
+
+    await tx.user.update({
+      where: { id: user.id },
+      data: {
+        email: deletedUserEmail(user.id),
+        name: DELETED_USER_NAME,
+        avatarUrl: null,
+        googleSub: null,
+        yahooSub: null,
+        passwordHash: null,
+        resetToken: null,
+        resetTokenExpires: null,
+        venmoHandle: null,
+        zelleHandle: null,
+        paypalHandle: null,
+        isAdmin: false,
+      },
+    });
+
+    return created;
+  });
+
+  logger.info(
+    { userId, logId: log.id, deletedBy: options.deletedBy ?? null, reason: options.reason ?? null },
+    "User anonymized with audit log",
+  );
+
+  return { userId: user.id, emailHash, deletedAt: log.deletedAt, logId: log.id };
 }

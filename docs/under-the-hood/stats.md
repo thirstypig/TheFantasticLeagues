@@ -21,24 +21,24 @@ updated: 2026-12-22
 > — see the roadmap and the changelog. Nothing on this page should be used to feel
 > productive.
 
-*Generated 2026-12-22 from 2,031 git-tracked files.*
+*Generated 2026-12-22 from 2,034 git-tracked files.*
 
 ## Code
 
 | Type | Files | Lines |
 |---|---:|---:|
-| `.ts` | 741 | 125,158 |
-| `.tsx` | 414 | 99,349 |
-| `.md` | 589 | 72,778 |
+| `.ts` | 742 | 125,539 |
+| `.tsx` | 416 | 99,501 |
+| `.md` | 589 | 72,780 |
 | `.json` | 36 | 37,100 |
-| `.css` | 18 | 2,909 |
+| `.css` | 18 | 2,913 |
 | `.sql` | 51 | 2,613 |
 | `.prisma` | 1 | 1,918 |
 | `.mjs` | 11 | 1,796 |
 | `.js` | 9 | 1,280 |
 | `.cjs` | 4 | 650 |
 | `.yml` | 2 | 201 |
-| **All tracked** | **2,027** | **374,523** |
+| **All tracked** | **2,030** | **375,062** |
 
 <sub>Excludes the 4 files this script generates — they are output, not authored work, and counting them would make this report unable to converge on its own line total.</sub>
 
@@ -46,7 +46,7 @@ updated: 2026-12-22
 
 | Measure | Count |
 |---|---:|
-| API routes | 286 |
+| API routes | 288 |
 | Prisma models | 69 |
 | Prisma migrations | 49 |
 | Server feature modules | 34 |

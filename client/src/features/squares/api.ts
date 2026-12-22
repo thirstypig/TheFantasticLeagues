@@ -167,6 +167,9 @@ export const saveScore = (boardId: number, period: Period, awayScore: number, ho
     body: JSON.stringify({ awayScore, homeScore }),
   });
 
+export const cancelBoard = (boardId: number) =>
+  fetchJsonApi<unknown>(`${base}/boards/${boardId}/cancel`, { method: "POST" });
+
 export const getMoney = (boardId: number) => fetchJsonApi<MoneyView>(`${base}/boards/${boardId}/money`);
 
 export const paymentAction = (paymentId: number, action: "sent" | "confirm" | "undo") =>
