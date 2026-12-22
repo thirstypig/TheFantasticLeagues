@@ -11,6 +11,13 @@ describe("redactUrl", () => {
     expect(redactUrl("/squares/join/abc123?x=1")).toBe("/squares/join/:token?x=1");
   });
 
+  it("masks a league invite code too", () => {
+    expect(redactUrl("https://app.thefantasticleagues.com/join/OGBA-7XK2")).toBe(
+      "https://app.thefantasticleagues.com/join/:token",
+    );
+    expect(redactUrl("/join/OGBA-7XK2")).toBe("/join/:token");
+  });
+
   it("drops everything after # (sign-in tokens come back there)", () => {
     expect(redactUrl("https://app.example/squares/join/abc#access_token=secret&refresh_token=r")).toBe(
       "https://app.example/squares/join/:token",
@@ -33,9 +40,13 @@ describe("redactUrl", () => {
     expect(redactUrlProps(undefined)).toBeUndefined();
   });
 
-  it("index.html uses the same invite pattern for the first GA page view", () => {
+  it("index.html uses the same rules for the first GA page view", () => {
     const html = readFileSync(resolve(__dirname, "../../../index.html"), "utf8");
-    expect(html).toContain(".split('#')[0].replace(/(\\/squares\\/join\\/)[^/?#]+/g, '$1:token')");
+    const src = readFileSync(resolve(__dirname, "../redactUrl.ts"), "utf8");
+    const pattern = /const INVITE = (\/.*\/g);/.exec(src)![1];
+    expect(html).toContain(`.split('#')[0].replace(${pattern}, '$1:token')`);
+    // Runs on any page with a "#" part (sign-in returns) and on any invite path.
+    expect(html).toContain("if (location.hash || /\\/join\\//.test(location.pathname))");
   });
 });
 
