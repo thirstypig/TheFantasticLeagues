@@ -1,5 +1,6 @@
 // client/src/lib/ga.ts
 // Google Analytics 4 — thin wrapper for init + helpers (lazy script injection)
+import { redactUrl } from "./redactUrl";
 
 const GA_MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID as string | undefined;
 
@@ -58,8 +59,8 @@ export function track(event: string, properties?: Record<string, unknown>) {
 export function trackPageview() {
   if (!initialized || !GA_MEASUREMENT_ID) return;
   window.gtag("event", "page_view", {
-    page_path: window.location.pathname + window.location.search,
-    page_location: window.location.href,
+    page_path: redactUrl(window.location.pathname + window.location.search),
+    page_location: redactUrl(window.location.href),
     page_title: document.title,
   });
 }

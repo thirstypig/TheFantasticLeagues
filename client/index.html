@@ -46,9 +46,13 @@
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
-      gtag('config', 'G-5FS3SKCH55', {
-        linker: { domains: ['thefantasticleagues.com', 'app.thefantasticleagues.com'] }
-      });
+      // A squares invite link lets anyone holding it join the board: keep the token
+      // out of the first page view (same rule as src/lib/redactUrl.ts).
+      var gaConfig = { linker: { domains: ['thefantasticleagues.com', 'app.thefantasticleagues.com'] } };
+      if (/\/squares\/join\//.test(location.pathname)) {
+        gaConfig.page_location = location.href.split('#')[0].replace(/(\/squares\/join\/)[^/?#]+/g, '$1:token');
+      }
+      gtag('config', 'G-5FS3SKCH55', gaConfig);
     </script>
 
     <!-- Google AdSense -->
