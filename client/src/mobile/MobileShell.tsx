@@ -16,6 +16,8 @@ import { useLeague } from "../contexts/LeagueContext";
 import { useTheme } from "../contexts/ThemeContext";
 import "../components/aurora/aurora.css";
 import { activeTabFor, buildPrimaryTabs } from "../lib/navModel";
+import { useSquaresOnly } from "../hooks/useSquaresOnly";
+import { SquaresOnlyFrame } from "../components/SquaresOnlyFrame";
 import { AccountSheet } from "./AccountSheet";
 import { Glyph } from "./atoms/Glyph";
 import { MobileTabBar } from "./MobileTabBar";
@@ -70,12 +72,13 @@ export function MobileShell({ children }: MobileShellProps) {
     nav("/", { replace: true });
   }
 
-  const currentLeague = (leagues ?? []).find((l) => l.id === leagueId);
+  const squaresOnly = useSquaresOnly() === true;
+  const currentLeague = squaresOnly ? undefined : (leagues ?? []).find((l) => l.id === leagueId);
   const leagueName = currentLeague?.name ?? "The Fantastic Leagues";
   const mobilePage = pickMobilePage(pathname);
   const activeKey = activeTabFor(pathname, myTeamCode);
   const pageTitle =
-    buildPrimaryTabs({ myTeamCode }).find((t) => t.key === activeKey)?.label ?? leagueName;
+    buildPrimaryTabs({ myTeamCode, squaresOnly }).find((t) => t.key === activeKey)?.label ?? leagueName;
 
   return (
     <div
@@ -153,7 +156,7 @@ export function MobileShell({ children }: MobileShellProps) {
         <AccountSheet isAdmin={Boolean(user?.isAdmin)} onClose={closeAccount} onSignOut={onSignOut} />
       )}
 
-      <MobileTabBar myTeamCode={myTeamCode} />
+      <MobileTabBar myTeamCode={myTeamCode} squaresOnly={squaresOnly} />
 
       {/* ── Page content ── */}
       <div
@@ -165,7 +168,7 @@ export function MobileShell({ children }: MobileShellProps) {
           background: "var(--am-bg)",
         }}
       >
-        {mobilePage ?? children}
+        <SquaresOnlyFrame>{mobilePage ?? children}</SquaresOnlyFrame>
       </div>
     </div>
   );
