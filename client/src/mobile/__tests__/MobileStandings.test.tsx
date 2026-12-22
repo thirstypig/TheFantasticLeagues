@@ -182,9 +182,20 @@ describe("MobileStandings", () => {
     };
     expect(pitchOnly.categories.length).toBeGreaterThan(0);
     vi.mocked(getPeriodCategoryStandings).mockResolvedValue(pitchOnly as any);
+    // Watch every DOM change: there must be no moment with tabs but none selected.
+    const gaps: string[] = [];
+    const observer = new MutationObserver(() => {
+      const tabs = [...document.querySelectorAll('[role="tab"]')];
+      if (tabs.length > 0 && !tabs.some((el) => el.getAttribute("aria-selected") === "true")) {
+        gaps.push(tabs.map((el) => el.textContent).join("|"));
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
     renderStandings();
     await screen.findAllByText("Los Doyers");
     await waitFor(() => expect(screen.queryByRole("tab", { name: "Hitting" })).toBeNull());
+    observer.disconnect();
+    expect(gaps).toEqual([]);
     expect(screen.getByRole("tab", { name: "Pitching", selected: true })).toBeInTheDocument();
   });
 

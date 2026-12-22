@@ -118,7 +118,7 @@ export function MobileStandings() {
   const [matrix, setMatrix] = useState<MatrixRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<ViewKey>("Hitting");
+  const [pickedView, setView] = useState<ViewKey>("Hitting");
   const [sortKey, setSortKey] = useState<SortKey>("total");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [periodRows, setPeriodRows] = useState<PeriodRow[]>([]);
@@ -180,22 +180,22 @@ export function MobileStandings() {
     };
   }, [leagueId]);
 
+  const presentKeys = useMemo(() => new Set<string>(catTables.map((c) => c.key)), [catTables]);
+  const views = useMemo(() => standingsViews(presentKeys), [presentKeys]);
+  // A pitching-only league must not open on an empty Hitting tab. Worked out while
+  // rendering, not in an effect, so there is never a frame with no tab selected.
+  const view: ViewKey = views.includes(pickedView) ? pickedView : views[0];
+
   // When switching views, reset sort to total/desc
   useEffect(() => {
     setSortKey("total");
     setSortDir("desc");
   }, [view]);
 
-  const presentKeys = useMemo(() => new Set<string>(catTables.map((c) => c.key)), [catTables]);
   const visibleCats: PeriodCategoryKey[] = (view === "Hitting" ? HIT_CATS : PITCH_CATS).filter((c) =>
     catTables.length === 0 || presentKeys.has(c),
   );
 
-  const views = useMemo(() => standingsViews(presentKeys), [presentKeys]);
-  // A pitching-only league must not open on an empty Hitting tab.
-  useEffect(() => {
-    if (!views.includes(view)) setView(views[0]);
-  }, [views, view]);
 
   const unscoredHalf =
     view !== "Period" && !loading && !error && catTables.length > 0 && visibleCats.length === 0;
