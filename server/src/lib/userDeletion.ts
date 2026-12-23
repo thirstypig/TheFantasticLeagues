@@ -29,6 +29,12 @@ export interface UserDeletionOptions {
   reason?: string;
   /** Arbitrary context captured at deletion time (e.g. IP, session count). */
   metadata?: Record<string, unknown>;
+  /**
+   * Anonymize only. "self" (default): the person deleting their own account,
+   * who may not be in any league. "admin": a site admin deleting someone who
+   * may be in finished leagues (see findDeletionBlock).
+   */
+  mode?: DeletionMode;
 }
 
 export interface UserDeletionResult {
@@ -93,9 +99,15 @@ export async function deleteUserWithAudit(
 export { DELETED_USER_NAME, deletedUserEmail, isDeletedUserEmail } from "./deletedUser.js";
 import { DELETED_USER_NAME, deletedUserEmail } from "./deletedUser.js";
 
+export type DeletionMode = "self" | "admin";
+
+/** A league whose season isn't finished, with the teams the person owns in it. */
+export type ActiveLeague = { id: number; name: string; season: number; teams: { id: number; name: string }[] };
+
 export type DeletionBlock =
   | { reason: "admin" }
   | { reason: "league" }
+  | { reason: "active_league"; leagues: ActiveLeague[] }
   | { reason: "open_boards"; boards: { id: number; title: string }[] };
 
 export class AccountDeletionBlockedError extends Error {
@@ -119,14 +131,20 @@ export class AccountDeletionBlockedError extends Error {
 export async function findDeletionBlock(
   db: Prisma.TransactionClient,
   user: { id: number; isAdmin: boolean },
+  mode: DeletionMode = "self",
 ): Promise<DeletionBlock | null> {
   if (user.isAdmin) return { reason: "admin" };
 
-  const leagues = await db.leagueMembership.count({ where: { userId: user.id } });
-  const ownerships = await db.teamOwnership.count({ where: { userId: user.id } });
-  const ownedTeams = await db.team.count({ where: { ownerUserId: user.id } });
-  const franchises = await db.franchiseMembership.count({ where: { userId: user.id } });
-  if (leagues + ownerships + ownedTeams + franchises > 0) return { reason: "league" };
+  if (mode === "self") {
+    const leagues = await db.leagueMembership.count({ where: { userId: user.id } });
+    const ownerships = await db.teamOwnership.count({ where: { userId: user.id } });
+    const ownedTeams = await db.team.count({ where: { ownerUserId: user.id } });
+    const franchises = await db.franchiseMembership.count({ where: { userId: user.id } });
+    if (leagues + ownerships + ownedTeams + franchises > 0) return { reason: "league" };
+  } else {
+    const active = await findActiveLeagues(db, user.id);
+    if (active.length > 0) return { reason: "active_league", leagues: active };
+  }
 
   const boards = await db.squaresBoard.findMany({
     where: { commissionerUserId: user.id, status: { in: ["OPEN", "LOCKED"] } },
@@ -136,6 +154,43 @@ export async function findDeletionBlock(
   if (boards.length > 0) return { reason: "open_boards", boards };
 
   return null;
+}
+
+/**
+ * The leagues an admin delete must wait on: every league the person is a member
+ * of or owns a team in (either ownership record) whose season isn't finished.
+ * Finished = the league has a season and every one of its seasons is
+ * COMPLETED; a league with no season counts as not finished, to be safe. The
+ * commissioner clears these with the existing tools (remove member, hand the
+ * team to someone else) before the account can go (decided 2026-12-23).
+ */
+export async function findActiveLeagues(db: Prisma.TransactionClient, userId: number): Promise<ActiveLeague[]> {
+  const teamSelect = { id: true, name: true, leagueId: true } as const;
+  // One at a time: inside a transaction these share production's one connection.
+  const memberships = await db.leagueMembership.findMany({ where: { userId }, select: { leagueId: true } });
+  const ownerships = await db.teamOwnership.findMany({ where: { userId }, select: { team: { select: teamSelect } } });
+  const owned = await db.team.findMany({ where: { ownerUserId: userId }, select: teamSelect });
+  const teams = new Map<number, { id: number; name: string; leagueId: number }>();
+  for (const t of [...ownerships.map((o) => o.team), ...owned]) teams.set(t.id, t);
+  const leagueIds = [...new Set([...memberships.map((m) => m.leagueId), ...[...teams.values()].map((t) => t.leagueId)])];
+  if (leagueIds.length === 0) return [];
+
+  const leagues = await db.league.findMany({
+    where: { id: { in: leagueIds } },
+    select: { id: true, name: true, season: true, seasons: { select: { status: true } } },
+    orderBy: { id: "asc" },
+  });
+  return leagues
+    .filter((l) => l.seasons.length === 0 || l.seasons.some((s) => s.status !== "COMPLETED"))
+    .map((l) => ({
+      id: l.id,
+      name: l.name,
+      season: l.season,
+      teams: [...teams.values()]
+        .filter((t) => t.leagueId === l.id)
+        .sort((a, b) => a.id - b.id)
+        .map(({ id, name }) => ({ id, name })),
+    }));
 }
 
 /**
@@ -151,6 +206,12 @@ export async function findDeletionBlock(
  * everything back (throws AccountDeletionBlockedError). Every query inside the
  * transaction uses `tx`: production has one database connection, and a
  * `prisma.` call here would wait forever for the connection `tx` holds.
+ *
+ * mode "admin" (a site admin deleting someone): they may be in finished
+ * leagues. Their league and franchise memberships are removed (they grant
+ * access; franchise ones also archive-check rights), and the owner name stored
+ * on their teams becomes "Deleted player". Team ownership records stay, so old
+ * teams, standings, trades and activity keep their history under that name.
  *
  * Does NOT delete the Supabase sign-in user; the caller does that afterwards.
  */
@@ -169,7 +230,8 @@ export async function anonymizeUserWithAudit(
   const emailHash = hashEmail(user.email);
 
   const log = await prisma.$transaction(async (tx) => {
-    const block = await findDeletionBlock(tx, user);
+    const mode = options.mode ?? "self";
+    const block = await findDeletionBlock(tx, user, mode);
     if (block) throw new AccountDeletionBlockedError(block);
 
     const created = await tx.userDeletionLog.create({
@@ -178,9 +240,16 @@ export async function anonymizeUserWithAudit(
         emailHash,
         deletedBy: options.deletedBy ?? null,
         reason: options.reason ?? null,
-        metadata: { ...(options.metadata ?? {}), method: "anonymize" },
+        metadata: { ...(options.metadata ?? {}), method: "anonymize", mode },
       },
     });
+
+    if (mode === "admin") {
+      // Only finished leagues are left here: the block check refused any other.
+      await tx.leagueMembership.deleteMany({ where: { userId: user.id } });
+      await tx.franchiseMembership.deleteMany({ where: { userId: user.id } });
+      await tx.team.updateMany({ where: { ownerUserId: user.id }, data: { owner: DELETED_USER_NAME } });
+    }
 
     await tx.squaresMember.updateMany({ where: { userId: user.id }, data: { displayName: DELETED_USER_NAME } });
     await tx.userSession.deleteMany({ where: { userId: user.id } });

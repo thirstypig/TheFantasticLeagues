@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Users,
@@ -17,6 +17,7 @@ import {
   ArrowDown,
 } from "lucide-react";
 import AdminCrossNav from "../components/AdminCrossNav";
+import AdminDeleteUser from "../components/AdminDeleteUser";
 import { useAuth } from "../../../auth/AuthProvider";
 import { API_BASE, fetchJsonApi, ApiError } from "../../../api/base";
 import { reportError } from "../../../lib/errorBus";
@@ -280,6 +281,9 @@ export default function AdminUsers() {
   const [stats, setStats] = useState<AdminUsersStatsSlice | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<{ message: string; ref: string | null } | null>(null);
+  // The row whose delete panel is open, and what the last delete said.
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
 
   // Reset to page 1 when filters change
   const firstFilterRenderRef = useRef(true);
@@ -477,6 +481,9 @@ export default function AdminUsers() {
 
       {/* Table */}
       <div className="rounded-lg border border-[var(--lg-border-faint)] overflow-hidden bg-[var(--lg-bg-card)]">
+        {deleteNotice ? (
+          <p role="status" className="px-3 py-2 text-sm text-[var(--lg-text-primary)]">{deleteNotice}</p>
+        ) : null}
         <ThemedTable bare density="default" aria-label="Users">
           <ThemedThead>
             <ThemedTr>
@@ -538,7 +545,8 @@ export default function AdminUsers() {
               </ThemedTr>
             ) : (
               rows.map((r) => (
-                <ThemedTr key={r.id}>
+                <Fragment key={r.id}>
+                <ThemedTr>
                   <ThemedTd>
                     <div className="flex items-center gap-2">
                       <Avatar url={r.avatarUrl} name={r.name} email={r.email} />
@@ -580,14 +588,46 @@ export default function AdminUsers() {
                     {relativeTime(r.signupAt)}
                   </ThemedTd>
                   <ThemedTd>
-                    <Link
-                      to={`/profile/${r.id}`}
-                      className="text-[var(--lg-accent)] hover:underline text-xs"
-                    >
-                      View
-                    </Link>
+                    <span className="flex items-center gap-2">
+                      <Link
+                        to={`/profile/${r.id}`}
+                        className="text-[var(--lg-accent)] hover:underline text-xs"
+                      >
+                        View
+                      </Link>
+                      {!r.isAdmin && !/^deleted-\d+@deleted\.invalid$/.test(r.email) ? (
+                        <button
+                          type="button"
+                          className="text-xs text-[var(--am-negative)] hover:underline"
+                          aria-expanded={deletingId === r.id}
+                          onClick={() => { setDeleteNotice(null); setDeletingId(deletingId === r.id ? null : r.id); }}
+                        >
+                          Delete
+                        </button>
+                      ) : null}
+                    </span>
                   </ThemedTd>
                 </ThemedTr>
+                {deletingId === r.id ? (
+                  <ThemedTr>
+                    <ThemedTd colSpan={8}>
+                      <AdminDeleteUser
+                        user={r}
+                        onClose={() => setDeletingId(null)}
+                        onDeleted={(signInDeleted) => {
+                          setDeletingId(null);
+                          setDeleteNotice(
+                            signInDeleted
+                              ? `${r.name || r.email}’s account was deleted.`
+                              : `${r.name || r.email}’s account was erased, but their sign-in wasn’t removed: delete it in the Supabase dashboard.`,
+                          );
+                          void loadUsers();
+                        }}
+                      />
+                    </ThemedTd>
+                  </ThemedTr>
+                ) : null}
+                </Fragment>
               ))
             )}
           </ThemedTbody>

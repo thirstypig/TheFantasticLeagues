@@ -117,6 +117,35 @@ describe("AdminUsers", () => {
     expect(screen.getByText("2")).toBeInTheDocument();
   });
 
+  it("offers Delete for a regular user (opening the panel under the row), not for an admin or an erased account", async () => {
+    vi.mocked(useAuth).mockReturnValue({ isAdmin: true } as unknown as ReturnType<typeof useAuth>);
+    vi.mocked(fetchJsonApi).mockImplementation(async (url: string) => {
+      if (url.includes("/deletion")) return { alreadyDeleted: false, allowed: true, block: null } as unknown;
+      if (url.includes("/admin/stats")) return { users: { total: 3, active30d: 0, newThisMonth: 0, paid: 0 } } as unknown;
+      if (url.includes("/admin/users")) {
+        return defaultResponse({
+          users: [
+            row({ id: 1, name: "Alice Example" }),
+            row({ id: 2, name: "Boss", email: "boss@example.com", isAdmin: true }),
+            row({ id: 3, name: "Deleted player", email: "deleted-3@deleted.invalid" }),
+          ],
+          total: 3,
+        }) as unknown;
+      }
+      return {} as unknown;
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByText("Alice Example")).toBeInTheDocument());
+    const deletes = screen.getAllByRole("button", { name: "Delete" });
+    expect(deletes).toHaveLength(1);
+    fireEvent.click(deletes[0]);
+    expect(await screen.findByRole("region", { name: "Delete Alice Example" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("Type their email to confirm")).toBeInTheDocument();
+    expect(vi.mocked(fetchJsonApi)).toHaveBeenCalledWith("/api/admin/users/1/deletion");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("region", { name: "Delete Alice Example" })).toBeNull();
+  });
+
   it("fetches stats and users on mount", async () => {
     vi.mocked(useAuth).mockReturnValue({ isAdmin: true } as any);
     renderPage();

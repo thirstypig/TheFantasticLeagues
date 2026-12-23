@@ -9,6 +9,7 @@ if (!process.env.IP_HASH_SECRET || process.env.IP_HASH_SECRET.length < 32) {
 const {
   anonymizeUserWithAudit,
   findDeletionBlock,
+  findActiveLeagues,
   removeRecreatedUser,
   AccountDeletionBlockedError,
   DELETED_USER_NAME,
@@ -76,6 +77,9 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
   afterAll(async () => {
     await prisma.squaresBoard.deleteMany({ where: { commissionerUserId: { in: userIds } } });
     await prisma.subscriber.deleteMany({ where: { email: { startsWith: tag, mode: "insensitive" } } });
+    await prisma.teamOwnership.deleteMany({ where: { team: { league: { franchiseId } } } });
+    await prisma.team.deleteMany({ where: { league: { franchiseId } } });
+    await prisma.leagueMembership.deleteMany({ where: { league: { franchiseId } } });
     await prisma.league.deleteMany({ where: { franchiseId } });
     await prisma.franchise.deleteMany({ where: { id: franchiseId } });
     await prisma.userDeletionLog.deleteMany({ where: { userId: { in: userIds } } });
@@ -163,7 +167,7 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
     const log = await prisma.userDeletionLog.findUniqueOrThrow({ where: { id: result.logId } });
     expect(log).toMatchObject({ userId: guest.id, reason: "self_delete", emailHash: result.emailHash });
     expect(log.emailHash).not.toContain("@");
-    expect(log.metadata).toMatchObject({ method: "anonymize" });
+    expect(log.metadata).toMatchObject({ method: "anonymize", mode: "self" });
 
     expect(await prisma.leagueInvite.count({ where: { email: guest.email } })).toBe(0);
     expect(await prisma.leagueInvite.count({ where: { email: comm.email } })).toBe(1);
@@ -249,5 +253,109 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
 
     const stranger = await newUser("stranger");
     expect(await findDeletionBlock(prisma, stranger)).toBeNull();
+  });
+
+  async function leagueWithSeasons(label: string, statuses: ("SETUP" | "DRAFT" | "IN_SEASON" | "COMPLETED")[]) {
+    const league = await prisma.league.create({
+      data: { name: `${tag} ${label}`, season: 2026, draftMode: "AUCTION", franchiseId },
+    });
+    for (const [i, status] of statuses.entries()) {
+      await prisma.season.create({ data: { leagueId: league.id, year: 2025 + i, status } });
+    }
+    return league;
+  }
+
+  it("admin mode: blocks while a league isn't finished, names it and the teams, and changes nothing", async () => {
+    const owner = await newUser("active-owner");
+    const live = await leagueWithSeasons("live", ["COMPLETED", "IN_SEASON"]);
+    const noSeason = await leagueWithSeasons("no season", []);
+    const done = await leagueWithSeasons("done", ["COMPLETED"]);
+    const teamA = await prisma.team.create({ data: { leagueId: live.id, name: `${tag} A`, owner: "Owner Name", ownerUserId: owner.id } });
+    const teamB = await prisma.team.create({ data: { leagueId: live.id, name: `${tag} B` } });
+    await prisma.teamOwnership.create({ data: { teamId: teamB.id, userId: owner.id } });
+    await prisma.leagueMembership.createMany({
+      data: [
+        { leagueId: live.id, userId: owner.id, role: "OWNER" },
+        { leagueId: noSeason.id, userId: owner.id, role: "OWNER" },
+        { leagueId: done.id, userId: owner.id, role: "OWNER" },
+      ],
+    });
+
+    const expected = [
+      { id: live.id, name: live.name, season: 2026, teams: [{ id: teamA.id, name: teamA.name }, { id: teamB.id, name: teamB.name }] },
+      { id: noSeason.id, name: noSeason.name, season: 2026, teams: [] },
+    ];
+    expect(await findActiveLeagues(prisma, owner.id)).toEqual(expected);
+    expect(await findDeletionBlock(prisma, owner, "admin")).toEqual({ reason: "active_league", leagues: expected });
+    // Self-serve stays closed to anyone in a league.
+    expect(await findDeletionBlock(prisma, owner)).toEqual({ reason: "league" });
+
+    const err = await anonymizeUserWithAudit(owner.id, { mode: "admin" }).catch((e) => e);
+    expect(err).toBeInstanceOf(AccountDeletionBlockedError);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).email).toBe(owner.email);
+    expect(await prisma.leagueMembership.count({ where: { userId: owner.id } })).toBe(3);
+    expect((await prisma.team.findUniqueOrThrow({ where: { id: teamA.id } })).owner).toBe("Owner Name");
+
+    // Owning a team, with no membership, still counts.
+    const ownerOnly = await newUser("owner-only");
+    await prisma.teamOwnership.create({ data: { teamId: teamB.id, userId: ownerOnly.id } });
+    expect(await findActiveLeagues(prisma, ownerOnly.id)).toEqual([
+      { id: live.id, name: live.name, season: 2026, teams: [{ id: teamB.id, name: teamB.name }] },
+    ]);
+  });
+
+  it("admin mode: erases a member of finished leagues, keeping their teams' history", async () => {
+    const owner = await newUser("past-owner");
+    const other = await newUser("past-other");
+    const admin = await newUser("deleting-admin", { isAdmin: true });
+    const done = await leagueWithSeasons("past", ["COMPLETED", "COMPLETED"]);
+    const team = await prisma.team.create({ data: { leagueId: done.id, name: `${tag} Past`, owner: "past-owner name", ownerUserId: owner.id } });
+    const otherTeam = await prisma.team.create({ data: { leagueId: done.id, name: `${tag} Other`, owner: "past-other name", ownerUserId: other.id } });
+    await prisma.teamOwnership.create({ data: { teamId: team.id, userId: owner.id } });
+    await prisma.leagueMembership.createMany({
+      data: [
+        { leagueId: done.id, userId: owner.id, role: "OWNER" },
+        { leagueId: done.id, userId: other.id, role: "COMMISSIONER" },
+      ],
+    });
+    await prisma.franchiseMembership.create({ data: { franchiseId, userId: owner.id, role: "OWNER" } });
+    await prisma.franchiseMembership.create({ data: { franchiseId, userId: other.id, role: "OWNER" } });
+
+    expect(await findDeletionBlock(prisma, owner, "admin")).toBeNull();
+    // Without mode "admin" (the self-serve route), a league member is refused even here.
+    const selfErr = await anonymizeUserWithAudit(owner.id, { reason: "self_delete" }).catch((e) => e);
+    expect(selfErr).toBeInstanceOf(AccountDeletionBlockedError);
+    expect(selfErr.block).toEqual({ reason: "league" });
+    expect(await prisma.leagueMembership.count({ where: { userId: owner.id } })).toBe(1);
+
+    const result = await anonymizeUserWithAudit(owner.id, { mode: "admin", deletedBy: admin.id, reason: "admin_delete" });
+
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).toMatchObject({
+      email: deletedUserEmail(owner.id), name: DELETED_USER_NAME, venmoHandle: null, googleSub: null,
+    });
+    // Access is gone...
+    expect(await prisma.leagueMembership.count({ where: { userId: owner.id } })).toBe(0);
+    expect(await prisma.franchiseMembership.count({ where: { userId: owner.id } })).toBe(0);
+    // ...the team keeps its history under the placeholder name...
+    expect(await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).toMatchObject({ owner: DELETED_USER_NAME, ownerUserId: owner.id });
+    expect(await prisma.teamOwnership.count({ where: { teamId: team.id, userId: owner.id } })).toBe(1);
+    // ...and nobody else changed.
+    expect(await prisma.team.findUniqueOrThrow({ where: { id: otherTeam.id } })).toMatchObject({ owner: "past-other name", ownerUserId: other.id });
+    expect(await prisma.leagueMembership.count({ where: { userId: other.id } })).toBe(1);
+    expect(await prisma.franchiseMembership.count({ where: { userId: other.id } })).toBe(1);
+
+    const log = await prisma.userDeletionLog.findUniqueOrThrow({ where: { id: result.logId } });
+    expect(log).toMatchObject({ userId: owner.id, deletedBy: admin.id, reason: "admin_delete" });
+    expect(log.metadata).toMatchObject({ method: "anonymize", mode: "admin" });
+  });
+
+  it("admin mode still refuses an admin and a commissioner with an open board", async () => {
+    const admin = await newUser("admin-target", { isAdmin: true });
+    expect(await findDeletionBlock(prisma, admin, "admin")).toEqual({ reason: "admin" });
+    const comm = await newUser("admin-mode-comm");
+    const board = await newBoard(comm.id, "OPEN");
+    expect(await findDeletionBlock(prisma, comm, "admin")).toEqual({
+      reason: "open_boards", boards: [{ id: board.id, title: board.title }],
+    });
   });
 });
