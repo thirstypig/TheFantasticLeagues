@@ -22,6 +22,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - **Staging:** none hosted (a separate Supabase project used from a local server)
 
 ## Shipped (last 60 days)
+- Today for someone in no league says "You're not in a league yet / Find a league" again. The league picker lands them on the public OGBA league, whose standings need membership, so they saw "Standings are unavailable"; Today now checks their memberships and asks nothing of that league (admins unchanged)
 - Phone standings for a pitching-only league no longer flash with no tab selected (this also turned main CI red at random)
 - Creating a season by copying a league now requires being that league's commissioner
 - Create league works again: the page called /api/leagues but the server answered at /api (404 for everyone), and a first league's invite-code screen was lost when the app switched to the new league

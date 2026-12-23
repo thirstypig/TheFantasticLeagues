@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { useLeague } from "../../contexts/LeagueContext";
+import { useAuth } from "../../auth/AuthProvider";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { MeetingLiveBanner } from "../../features/meeting/components/MeetingLiveBanner";
 import { useTodayData } from "./useTodayData";
@@ -14,10 +15,14 @@ export function TodayPage() {
   const { leagueId, leagues, currentLeagueName, currentSeason, myTeamId, myTeamCode, myTeamResolved, leagueRules } = useLeague();
   const desktop = useMediaQuery("(min-width: 1024px)");
   const hasTeam = myTeamId != null;
-  const activeLeagueId = leagueId ? leagueId : null;
+  const { user } = useAuth();
+  // In no league: the league picker may still land on a public league (OGBA is
+  // public), whose standings a non-member can't read. Admins see any league.
+  const noLeague = Boolean(user && !user.isAdmin && (user.memberships ?? []).length === 0);
+  const activeLeagueId = leagueId && !noLeague ? leagueId : null;
   const data = useTodayData(myTeamResolved ? activeLeagueId : null, hasTeam);
 
-  if (activeLeagueId == null && leagues.length === 0) {
+  if (noLeague || (activeLeagueId == null && leagues.length === 0)) {
     return (
       <main className="today">
         <h1 className="today-title">Today</h1>
