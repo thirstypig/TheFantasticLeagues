@@ -221,7 +221,7 @@ export async function anonymizeUserWithAudit(
 ): Promise<UserDeletionResult> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, email: true, isAdmin: true },
+    select: { id: true, email: true, name: true, isAdmin: true },
   });
   if (!user) {
     throw new Error(`anonymizeUserWithAudit: user ${userId} not found`);
@@ -251,6 +251,22 @@ export async function anonymizeUserWithAudit(
     await tx.leagueMembership.deleteMany({ where: { userId: user.id } });
     await tx.franchiseMembership.deleteMany({ where: { userId: user.id } });
     await tx.team.updateMany({ where: { ownerUserId: user.id }, data: { owner: DELETED_USER_NAME } });
+    // A team they co-own keeps its first owner's name, but the owner text can
+    // be hand-written ("Alice & Pat"): swap out just their name.
+    const name = user.name?.trim() ?? "";
+    if (name.length >= 2) {
+      const coOwned = await tx.team.findMany({
+        where: {
+          ownerships: { some: { userId: user.id } },
+          owner: { contains: name, mode: "insensitive" },
+        },
+        select: { id: true, owner: true },
+      });
+      const pattern = new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+      for (const t of coOwned) {
+        await tx.team.update({ where: { id: t.id }, data: { owner: (t.owner ?? "").replace(pattern, DELETED_USER_NAME) } });
+      }
+    }
 
     await tx.squaresMember.updateMany({ where: { userId: user.id }, data: { displayName: DELETED_USER_NAME } });
     await tx.userSession.deleteMany({ where: { userId: user.id } });

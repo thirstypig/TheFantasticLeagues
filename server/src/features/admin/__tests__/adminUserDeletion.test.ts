@@ -56,7 +56,7 @@ const listUsers = vi.mocked(supabaseAdmin.auth.admin.listUsers) as any;
 const deleteUser = vi.mocked(supabaseAdmin.auth.admin.deleteUser) as any;
 
 const ADMIN = { id: 1, email: "admin@example.com", isAdmin: true };
-const TARGET = { id: 42, email: "Pat@Example.com", name: "Pat", isAdmin: false };
+const TARGET = { id: 42, email: "pat@example.com", name: "Pat", isAdmin: false };
 
 function req(over: Record<string, unknown> = {}): any {
   return { user: ADMIN, params: { userId: "42" }, body: { confirmEmail: "pat@example.com" }, ...over };
@@ -78,11 +78,11 @@ beforeEach(() => {
 });
 
 describe("findSupabaseUserIdByEmail", () => {
-  it("matches ignoring case and pages until a short page", async () => {
+  it("matches the exact email, like sign-in's own link, and pages until a short page", async () => {
     listUsers
       .mockResolvedValueOnce({ data: { users: Array.from({ length: 1000 }, (_, i) => ({ id: `u${i}`, email: `u${i}@x.com` })) }, error: null })
-      .mockResolvedValueOnce({ data: { users: [{ id: "sb-pat", email: "PAT@example.com" }] }, error: null });
-    expect(await findSupabaseUserIdByEmail(" pat@example.com ")).toBe("sb-pat");
+      .mockResolvedValueOnce({ data: { users: [{ id: "sb-other-case", email: "PAT@example.com" }, { id: "sb-pat", email: "pat@example.com" }] }, error: null });
+    expect(await findSupabaseUserIdByEmail("pat@example.com")).toBe("sb-pat");
     expect(listUsers).toHaveBeenNthCalledWith(2, { page: 2, perPage: 1000 });
   });
 
@@ -138,7 +138,7 @@ describe("POST /admin/users/:userId/delete", () => {
     expect(res.body).toEqual({ deleted: true, signInDeleted: true });
     expect(anonymizeUserWithAudit).toHaveBeenCalledWith(42, { mode: "admin", deletedBy: 1, reason: "admin_delete" });
     expect(deleteUser).toHaveBeenCalledWith("sb-pat");
-    expect(removeRecreatedUser).toHaveBeenCalledWith("Pat@Example.com");
+    expect(removeRecreatedUser).toHaveBeenCalledWith("pat@example.com");
     // Lookup before the erase (the row loses its email), sign-in delete after it.
     const order = (fn: any) => fn.mock.invocationCallOrder[0];
     expect(order(listUsers)).toBeLessThan(order(anonymizeUserWithAudit));
@@ -181,6 +181,14 @@ describe("POST /admin/users/:userId/delete", () => {
     expect(res.body.block).toEqual(block);
     expect(deleteUser).not.toHaveBeenCalled();
     expect(writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("leaves alone a sign-in whose email differs only in case: it links to a different app account", async () => {
+    findUser.mockResolvedValueOnce({ ...TARGET, email: "Pat@Example.com" });
+    const res = mockRes();
+    await handleAdminDeleteUser(req(), res);
+    expect(res.body).toEqual({ deleted: true, signInDeleted: false });
+    expect(deleteUser).not.toHaveBeenCalled();
   });
 
   it("still erases when the sign-in user can't be found or deleted, and says so", async () => {

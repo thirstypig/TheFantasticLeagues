@@ -312,6 +312,9 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
     const team = await prisma.team.create({ data: { leagueId: done.id, name: `${tag} Past`, owner: "past-owner name", ownerUserId: owner.id } });
     const otherTeam = await prisma.team.create({ data: { leagueId: done.id, name: `${tag} Other`, owner: "past-other name", ownerUserId: other.id } });
     await prisma.teamOwnership.create({ data: { teamId: team.id, userId: owner.id } });
+    // Co-owned, other listed first, with the owner text hand-written.
+    const shared = await prisma.team.create({ data: { leagueId: done.id, name: `${tag} Shared`, owner: "past-other name & PAST-OWNER NAME", ownerUserId: other.id } });
+    await prisma.teamOwnership.createMany({ data: [{ teamId: shared.id, userId: other.id }, { teamId: shared.id, userId: owner.id }] });
     await prisma.leagueMembership.createMany({
       data: [
         { leagueId: done.id, userId: owner.id, role: "OWNER" },
@@ -339,6 +342,10 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
     // ...the team keeps its history under the placeholder name...
     expect(await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).toMatchObject({ owner: DELETED_USER_NAME, ownerUserId: owner.id });
     expect(await prisma.teamOwnership.count({ where: { teamId: team.id, userId: owner.id } })).toBe(1);
+    // ...a co-owned team loses just their name...
+    expect(await prisma.team.findUniqueOrThrow({ where: { id: shared.id } })).toMatchObject({
+      owner: `past-other name & ${DELETED_USER_NAME}`, ownerUserId: other.id,
+    });
     // ...and nobody else changed.
     expect(await prisma.team.findUniqueOrThrow({ where: { id: otherTeam.id } })).toMatchObject({ owner: "past-other name", ownerUserId: other.id });
     expect(await prisma.leagueMembership.count({ where: { userId: other.id } })).toBe(1);

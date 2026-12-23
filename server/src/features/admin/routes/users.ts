@@ -32,15 +32,19 @@ function parseUserId(req: Request): number | null {
 /**
  * The Supabase sign-in user for an email, or null. Supabase has no lookup by
  * email, so page through the list (the site has a few dozen users).
+ *
+ * The match is exact, like sign-in's own link (middleware/auth.ts finds the
+ * app user by the exact email). A looser match could pick a sign-in that
+ * belongs to a different app account whose email differs only in case.
  */
 export async function findSupabaseUserIdByEmail(email: string): Promise<string | null> {
-  const want = email.trim().toLowerCase();
+  const want = email;
   const perPage = 1000;
   for (let page = 1; page <= 50; page++) {
     const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage });
     if (error) throw new Error(error.message);
     const users = data?.users ?? [];
-    const hit = users.find((u) => (u.email ?? "").trim().toLowerCase() === want);
+    const hit = users.find((u) => u.email === want);
     if (hit) return hit.id;
     if (users.length < perPage) return null;
   }
