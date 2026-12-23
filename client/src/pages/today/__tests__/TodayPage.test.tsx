@@ -8,7 +8,9 @@ const hooks = vi.hoisted(() => ({
   data: null as unknown,
   league: null as unknown,
   desktop: false,
+  user: null as unknown,
 }));
+vi.mock("../../../auth/AuthProvider", () => ({ useAuth: () => ({ user: hooks.user }) }));
 vi.mock("../../../components/shared/playerCard/PlayerCard", () => ({
   PlayerCard: ({ mlbId }: { mlbId: number }) => <div data-testid="player-card" data-mlbid={mlbId} />,
 }));
@@ -113,6 +115,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   hooks.desktop = false;
+  hooks.user = { id: 1, isAdmin: false, memberships: [{ leagueId: 20, role: "OWNER" }] };
   setLeague();
   setData();
 });
@@ -348,6 +351,24 @@ describe("TodayPage", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Today" })).toBeInTheDocument();
     expect(screen.getByText("You're not in a league yet.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Find a league ›" })).toHaveAttribute("href", "/discover");
+  });
+
+  it("someone in no league sees Find a league, even when a public league is selected", () => {
+    hooks.user = { id: 7, isAdmin: false, memberships: [] };
+    setLeague({ leagueId: 20, leagues: [{ id: 20, name: "OGBA", season: 2026, access: { type: "PUBLIC" } }], myTeamId: null, myTeamCode: null, myTeamResolved: true });
+    renderPage();
+    expect(screen.getByText("You're not in a league yet.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Find a league ›" })).toHaveAttribute("href", "/discover");
+    expect(screen.queryByText(/Standings/)).toBeNull();
+    // ...and asks nothing of a league they can't read.
+    expect(vi.mocked(useTodayData)).toHaveBeenLastCalledWith(null, false);
+  });
+
+  it("an admin in no league still sees the selected league", () => {
+    hooks.user = { id: 2, isAdmin: true, memberships: [] };
+    renderPage();
+    expect(screen.queryByText("You're not in a league yet.")).toBeNull();
+    expect(vi.mocked(useTodayData)).toHaveBeenLastCalledWith(20, true);
   });
 
   it("shows skeletons, not the no-league line, while leagues are still loading", () => {
