@@ -22,6 +22,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - **Staging:** none hosted (a separate Supabase project used from a local server)
 
 ## Shipped (last 60 days)
+- Site admins can delete a league member's account from the admin Users page. It is refused while the person is in a league whose season isn't finished (the panel lists those leagues and teams so the commissioner can remove them or hand the team on) or runs unfinished Squares boards. Past teams keep their results as "Deleted player"; the sign-in is removed too. Today this blocks every OGBA member, since both OGBA leagues still have a 2026 season not marked finished
 - Today for someone in no league says "You're not in a league yet / Find a league" again. The league picker lands them on the public OGBA league, whose standings need membership, so they saw "Standings are unavailable"; Today now checks their memberships and asks nothing of that league (admins unchanged)
 - Phone standings for a pitching-only league no longer flash with no tab selected (this also turned main CI red at random)
 - Creating a season by copying a league now requires being that league's commissioner

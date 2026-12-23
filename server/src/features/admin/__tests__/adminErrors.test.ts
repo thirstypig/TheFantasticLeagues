@@ -1,4 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+
+// The admin router loads the account-deletion routes, which load ipHash, and
+// ipHash refuses to load without a secret. Set one before any import runs.
+vi.hoisted(() => {
+  process.env.IP_HASH_SECRET ||= "test-ip-hash-secret-at-least-32-characters-long";
+});
 import type { NextFunction } from "express";
 
 // ── Direct tests of the errorBuffer module ────────────────────────
