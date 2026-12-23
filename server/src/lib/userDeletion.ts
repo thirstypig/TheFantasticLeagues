@@ -208,7 +208,7 @@ export async function findActiveLeagues(db: Prisma.TransactionClient, userId: nu
  * `prisma.` call here would wait forever for the connection `tx` holds.
  *
  * mode "admin" (a site admin deleting someone): they may be in finished
- * leagues. Their league and franchise memberships are removed (they grant
+ * leagues. In either mode their league and franchise memberships are removed (they grant
  * access; franchise ones also archive-check rights), and the owner name stored
  * on their teams becomes "Deleted player". Team ownership records stay, so old
  * teams, standings, trades and activity keep their history under that name.
@@ -244,12 +244,13 @@ export async function anonymizeUserWithAudit(
       },
     });
 
-    if (mode === "admin") {
-      // Only finished leagues are left here: the block check refused any other.
-      await tx.leagueMembership.deleteMany({ where: { userId: user.id } });
-      await tx.franchiseMembership.deleteMany({ where: { userId: user.id } });
-      await tx.team.updateMany({ where: { ownerUserId: user.id }, data: { owner: DELETED_USER_NAME } });
-    }
+    // Only finished leagues can be left here (the block check refused any
+    // other; self mode refuses any league at all), so this just tidies up:
+    // memberships go, and owned teams keep their history under the
+    // tombstone name.
+    await tx.leagueMembership.deleteMany({ where: { userId: user.id } });
+    await tx.franchiseMembership.deleteMany({ where: { userId: user.id } });
+    await tx.team.updateMany({ where: { ownerUserId: user.id }, data: { owner: DELETED_USER_NAME } });
 
     await tx.squaresMember.updateMany({ where: { userId: user.id }, data: { displayName: DELETED_USER_NAME } });
     await tx.userSession.deleteMany({ where: { userId: user.id } });
