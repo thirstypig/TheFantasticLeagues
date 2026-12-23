@@ -90,12 +90,8 @@ export async function deleteUserWithAudit(
 
 // ─── Anonymize (self-serve account deletion) ─────────────────────────────────
 
-export const DELETED_USER_NAME = "Deleted player";
-
-/** The placeholder email: unique per id, and `.invalid` can never receive mail. */
-export function deletedUserEmail(userId: number): string {
-  return `deleted-${userId}@deleted.invalid`;
-}
+export { DELETED_USER_NAME, deletedUserEmail, isDeletedUserEmail } from "./deletedUser.js";
+import { DELETED_USER_NAME, deletedUserEmail } from "./deletedUser.js";
 
 export type DeletionBlock =
   | { reason: "admin" }
