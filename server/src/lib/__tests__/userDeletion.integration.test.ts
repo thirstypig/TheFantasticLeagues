@@ -14,6 +14,7 @@ const {
   DELETED_USER_NAME,
   deletedUserEmail,
 } = await import("../userDeletion.js");
+const { getMoney } = await import("../../features/squares/service.js");
 
 /**
  * Account erasure against a REAL Postgres. The Squares tables point at User with
@@ -150,6 +151,14 @@ describe.skipIf(!DB_OK)("account erasure — real Postgres", () => {
     expect(await prisma.squaresPayment.count({ where: { boardId: board.id } })).toBe(2);
     // Nobody else was renamed.
     expect((await prisma.user.findUniqueOrThrow({ where: { id: comm.id } })).email).toBe(comm.email);
+    // The commissioner's Money tab marks them deleted, with no handles and no email.
+    const money = await getMoney(board.id, comm.id);
+    expect(money.payments.map((r) => r.other)).toEqual([
+      expect.objectContaining({ userId: guest.id, displayName: DELETED_USER_NAME, venmo: null, deleted: true }),
+      expect.objectContaining({ userId: guest.id, displayName: DELETED_USER_NAME, venmo: null, deleted: true }),
+    ]);
+    expect(JSON.stringify(money)).not.toContain("deleted.invalid");
+    expect((await getMoney(board.id, guest.id)).payments.every((r) => r.other.deleted === false)).toBe(true);
 
     const log = await prisma.userDeletionLog.findUniqueOrThrow({ where: { id: result.logId } });
     expect(log).toMatchObject({ userId: guest.id, reason: "self_delete", emailHash: result.emailHash });

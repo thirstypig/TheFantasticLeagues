@@ -148,7 +148,15 @@ export interface PaymentRow {
   confirmedAt: string | null;
   voidedAt: string | null;
   note: string | null;
-  other: { userId: number; displayName: string | null; venmo: string | null; zelle: string | null; paypal: string | null };
+  other: {
+    userId: number;
+    displayName: string | null;
+    venmo: string | null;
+    zelle: string | null;
+    paypal: string | null;
+    /** They deleted their account: no payment info, and they can't tap anything. */
+    deleted: boolean;
+  };
 }
 
 export interface MoneyView {

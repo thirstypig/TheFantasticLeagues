@@ -15,6 +15,7 @@ import {
   type PrizeResult,
   type RefundShare,
 } from "./lib/squaresMath.js";
+import { isDeletedUserEmail } from "../../lib/userDeletion.js";
 
 /** A refusal the routes turn into an HTTP status with a stable code the client can branch on. */
 export class SquaresError extends Error {
@@ -489,7 +490,7 @@ export async function getMoney(boardId: number, userId: number) {
   if (!board || !board.members.some((m) => m.userId === userId)) throw notFound();
   const names = new Map(board.members.map((m) => [m.userId, m.displayName]));
 
-  const handles = { select: { venmoHandle: true, zelleHandle: true, paypalHandle: true } } as const;
+  const handles = { select: { email: true, venmoHandle: true, zelleHandle: true, paypalHandle: true } } as const;
   const rows = await prisma.squaresPayment.findMany({
     where: { boardId, OR: [{ fromUserId: userId }, { toUserId: userId }] },
     include: { from: handles, to: handles },
@@ -531,6 +532,8 @@ export async function getMoney(boardId: number, userId: number) {
           venmo: other.venmoHandle,
           zelle: other.zelleHandle,
           paypal: other.paypalHandle,
+          // Only the flag leaves the server, never the email itself.
+          deleted: isDeletedUserEmail(other.email),
         },
       };
     }),

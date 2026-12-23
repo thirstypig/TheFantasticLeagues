@@ -106,7 +106,7 @@ describe("ScoreEntry", () => {
 });
 
 describe("MoneyPage", () => {
-  const other = { userId: 9, displayName: "Dana P.", venmo: "dana", zelle: null, paypal: null };
+  const other = { userId: 9, displayName: "Dana P.", venmo: "dana", zelle: null, paypal: null, deleted: false };
   const row = (over: Partial<PaymentRow>): PaymentRow => ({
     id: 1, kind: "BUY_IN", period: null, direction: "OUT", amountCents: 6000, status: "NOT_PAID",
     sentAt: null, confirmedAt: null, voidedAt: null, note: null, other, ...over,
@@ -185,6 +185,17 @@ describe("MoneyPage", () => {
     await renderMoney([row({ other: { ...other, venmo: null } })]);
     expect(screen.getByText(/hasn’t added payment info yet/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Venmo/ })).not.toBeInTheDocument();
+  });
+
+  it("a payee who deleted their account says so instead of asking you to contact them", async () => {
+    const gone = { ...other, displayName: "Deleted player", venmo: null, deleted: true };
+    await renderMoney([row({ id: 1, other: gone }), row({ id: 2, kind: "PRIZE", period: "Q1", status: "SENT", other: gone })]);
+    expect(screen.getByText("This player deleted their account, so their payment info is gone. Settle this one outside the app.")).toBeInTheDocument();
+    expect(screen.getByText(/This player deleted their account, so they can’t tap Got it/)).toBeInTheDocument();
+    expect(screen.queryByText(/hasn’t added payment info yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for/)).not.toBeInTheDocument();
+    // Your own "I sent it" record still works.
+    expect(screen.getByRole("button", { name: "I sent it" })).toBeInTheDocument();
   });
 
   it("the commissioner sees buy-ins collected and prizes paid out", async () => {

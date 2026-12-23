@@ -22,6 +22,7 @@ function PaymentItem({
   const out = row.direction === "OUT";
   const links = out ? payLinks(row.other, row.amountCents) : [];
   const live = row.status !== "VOID";
+  const gone = row.other.deleted;
 
   let action: { text: string; kind: "sent" | "confirm" | "undo" } | null = null;
   if (live) {
@@ -42,11 +43,17 @@ function PaymentItem({
       </div>
       <p className="sq-pay__status">
         <span className={`sq-chip sq-chip--${row.status.toLowerCase()}`}>{STATUS_TEXT[row.status]}</span>
-        {row.status === "SENT" && out ? <span className="sq-muted"> Waiting for {name} to tap Got it.</span> : null}
+        {row.status === "SENT" && out ? (
+          <span className="sq-muted">
+            {gone ? " This player deleted their account, so they can’t tap Got it." : ` Waiting for ${name} to tap Got it.`}
+          </span>
+        ) : null}
         {row.status === "SENT" && !out ? <span className="sq-muted"> {name} says it’s sent.</span> : null}
       </p>
       {row.note ? <p className="sq-muted">{row.note}</p> : null}
-      {live && out && row.status === "NOT_PAID" ? (
+      {live && out && row.status === "NOT_PAID" && gone ? (
+        <p className="sq-muted">This player deleted their account, so their payment info is gone. Settle this one outside the app.</p>
+      ) : live && out && row.status === "NOT_PAID" ? (
         links.length || row.other.zelle ? (
           <div className="sq-pay__ways">
             {links.map((l) => (

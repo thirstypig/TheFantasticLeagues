@@ -97,6 +97,11 @@ export function deletedUserEmail(userId: number): string {
   return `deleted-${userId}@deleted.invalid`;
 }
 
+/** True for an account erased by `anonymizeUserWithAudit` (its email is the placeholder). */
+export function isDeletedUserEmail(email: string): boolean {
+  return /^deleted-\d+@deleted\.invalid$/.test(email);
+}
+
 export type DeletionBlock =
   | { reason: "admin" }
   | { reason: "league" }
