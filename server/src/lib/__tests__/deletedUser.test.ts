@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 
-if (!process.env.IP_HASH_SECRET || process.env.IP_HASH_SECRET.length < 32) process.env.IP_HASH_SECRET = "a".repeat(64);
-const { deletedUserEmail, isDeletedUserEmail } = await import("../userDeletion.js");
+import { deletedUserEmail, isDeletedUserEmail } from "../deletedUser.js";
 
 describe("isDeletedUserEmail", () => {
   it("is true only for the exact placeholder an erase writes", () => {

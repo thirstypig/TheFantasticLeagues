@@ -15,7 +15,7 @@ import {
   type PrizeResult,
   type RefundShare,
 } from "./lib/squaresMath.js";
-import { isDeletedUserEmail } from "../../lib/userDeletion.js";
+import { isDeletedUserEmail } from "../../lib/deletedUser.js";
 
 /** A refusal the routes turn into an HTTP status with a stable code the client can branch on. */
 export class SquaresError extends Error {
