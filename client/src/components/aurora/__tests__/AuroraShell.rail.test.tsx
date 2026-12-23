@@ -1,9 +1,18 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AuroraShell, { leagueOptionLabel } from "../AuroraShell";
+import { fetchJsonApi } from "../../../api/base";
+import { resetSquaresOnlyProbes } from "../../../hooks/useSquaresOnly";
+
+// The Squares probe: rejected (Squares hidden from this person) unless a test says otherwise.
+vi.mock("../../../api/base", async () => ({
+  ...(await vi.importActual<Record<string, unknown>>("../../../api/base")),
+  fetchJsonApi: vi.fn(() => Promise.reject(new Error("404"))),
+}));
 
 let isAdmin = false;
+let memberships: { leagueId: string; role: string }[] = [{ leagueId: "20", role: "OWNER" }];
 
 vi.mock("../../../contexts/ThemeContext", () => ({
   useTheme: () => ({ theme: "light", preference: "system", setPreference: vi.fn(), toggleTheme: vi.fn() }),
@@ -22,7 +31,7 @@ vi.mock("../../../contexts/LeagueContext", () => ({
   }),
 }));
 vi.mock("../../../auth/AuthProvider", () => ({
-  useAuth: () => ({ user: { id: 1, email: "j@x.com", isAdmin }, logout: vi.fn() }),
+  useAuth: () => ({ user: { id: 1, email: "j@x.com", isAdmin, memberships }, logout: vi.fn() }),
 }));
 
 function renderAt(path: string) {
@@ -38,6 +47,36 @@ function renderAt(path: string) {
 describe("AuroraShell left rail", () => {
   beforeEach(() => {
     isAdmin = false;
+    memberships = [{ leagueId: "20", role: "OWNER" }];
+    resetSquaresOnlyProbes();
+    vi.mocked(fetchJsonApi).mockReset();
+    vi.mocked(fetchJsonApi).mockImplementation(() => Promise.reject(new Error("404")));
+  });
+
+  it("account popover offers Football Squares when the server lets them in", async () => {
+    vi.mocked(fetchJsonApi).mockResolvedValue({ boards: [] });
+    renderAt("/");
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    expect(await screen.findByRole("button", { name: "Football Squares" })).toBeInTheDocument();
+  });
+
+  it("a squares-only person doesn't get Football Squares twice (it's already their tab)", async () => {
+    memberships = [];
+    vi.mocked(fetchJsonApi).mockResolvedValue({ boards: [] });
+    renderAt("/squares");
+    const rail = screen.getByRole("navigation", { name: "Main navigation" });
+    await waitFor(() => expect(within(rail).getAllByRole("link").map((l) => l.textContent)).toEqual(["Squares"]));
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    expect(screen.getByRole("button", { name: "Profile" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Football Squares" })).toBeNull();
+  });
+
+  it("account popover has no Football Squares while Squares is hidden from them", async () => {
+    renderAt("/");
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    await waitFor(() => expect(fetchJsonApi).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(screen.queryByRole("button", { name: "Football Squares" })).toBeNull();
   });
 
   it("publishes zero shell insets (no top bar, no bottom bar on desktop)", () => {

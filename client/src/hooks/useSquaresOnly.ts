@@ -26,6 +26,26 @@ export function resetSquaresOnlyProbes(): void {
   probes.clear();
 }
 
+/**
+ * Whether Football Squares is open to the signed-in person (the server answers;
+ * it 404s while Squares is hidden from them). False until the answer arrives,
+ * so a link that depends on it never flashes for someone who can't use it.
+ */
+export function useSquaresAccess(): boolean {
+  const { user } = useAuth();
+  const userId = user ? String(user.id) : "";
+  const [answer, setAnswer] = useState<{ userId: string; open: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    let live = true;
+    void probe(userId).then((open) => { if (live) setAnswer({ userId, open }); });
+    return () => { live = false; };
+  }, [userId]);
+
+  return Boolean(userId && answer && answer.userId === userId && answer.open);
+}
+
 export function useSquaresOnly(): SquaresOnly {
   // Not keyed on `loading`: it flips on every token refresh, and `user` (from
   // /me) always arrives with its memberships, so it is safe to read as it is.

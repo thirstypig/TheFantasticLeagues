@@ -9,6 +9,8 @@ import { ACCOUNT_LINKS } from "../lib/navModel";
 
 interface AccountSheetProps {
   isAdmin: boolean;
+  /** Show Football Squares (see ACCOUNT_LINKS). */
+  squares?: boolean;
   onClose: () => void;
   onSignOut: () => void;
 }
@@ -30,7 +32,7 @@ const rowStyle: React.CSSProperties = {
   cursor: "pointer",
 };
 
-export function AccountSheet({ isAdmin, onClose, onSignOut }: AccountSheetProps) {
+export function AccountSheet({ isAdmin, squares = false, onClose, onSignOut }: AccountSheetProps) {
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -87,7 +89,7 @@ export function AccountSheet({ isAdmin, onClose, onSignOut }: AccountSheetProps)
           paddingBottom: "env(safe-area-inset-bottom)",
         }}
       >
-        {ACCOUNT_LINKS(isAdmin).map((l) => (
+        {ACCOUNT_LINKS(isAdmin, squares).map((l) => (
           <Link key={l.to} to={l.to} onClick={onClose} style={rowStyle}>
             {l.label}
           </Link>

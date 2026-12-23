@@ -16,7 +16,7 @@ import { useLeague } from "../contexts/LeagueContext";
 import { useTheme } from "../contexts/ThemeContext";
 import "../components/aurora/aurora.css";
 import { activeTabFor, buildPrimaryTabs } from "../lib/navModel";
-import { useSquaresOnly } from "../hooks/useSquaresOnly";
+import { useSquaresAccess, useSquaresOnly } from "../hooks/useSquaresOnly";
 import { SquaresOnlyFrame } from "../components/SquaresOnlyFrame";
 import { AccountSheet } from "./AccountSheet";
 import { Glyph } from "./atoms/Glyph";
@@ -73,6 +73,7 @@ export function MobileShell({ children }: MobileShellProps) {
   }
 
   const squaresOnly = useSquaresOnly() === true;
+  const squaresAccess = useSquaresAccess();
   const currentLeague = squaresOnly ? undefined : (leagues ?? []).find((l) => l.id === leagueId);
   const leagueName = currentLeague?.name ?? "The Fantastic Leagues";
   const mobilePage = pickMobilePage(pathname);
@@ -153,7 +154,7 @@ export function MobileShell({ children }: MobileShellProps) {
       </header>
 
       {accountOpen && (
-        <AccountSheet isAdmin={Boolean(user?.isAdmin)} onClose={closeAccount} onSignOut={onSignOut} />
+        <AccountSheet isAdmin={Boolean(user?.isAdmin)} squares={squaresAccess && !squaresOnly} onClose={closeAccount} onSignOut={onSignOut} />
       )}
 
       <MobileTabBar myTeamCode={myTeamCode} squaresOnly={squaresOnly} />

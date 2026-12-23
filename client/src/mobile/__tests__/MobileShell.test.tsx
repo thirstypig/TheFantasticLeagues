@@ -60,6 +60,8 @@ beforeEach(() => {
   memberships = [{ leagueId: "20", role: "OWNER" }];
   logout.mockClear();
   resetSquaresOnlyProbes();
+  vi.mocked(fetchJsonApi).mockReset();
+  vi.mocked(fetchJsonApi).mockImplementation(() => Promise.reject(new Error("not stubbed")));
 });
 
 describe("MobileShell — bottom tab bar", () => {
@@ -137,6 +139,33 @@ describe("MobileShell — account sheet", () => {
     expect(within(sheet).getByRole("link", { name: "About" }).getAttribute("href")).toBe("/about");
     expect(within(sheet).queryByRole("link", { name: "Admin" })).toBeNull();
     expect(within(sheet).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+  });
+
+  it("has no Football Squares while Squares is hidden from them", async () => {
+    renderShell();
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    await waitFor(() => expect(fetchJsonApi).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(within(screen.getByRole("dialog", { name: /account/i })).queryByRole("link", { name: "Football Squares" })).toBeNull();
+  });
+
+  it("adds Football Squares when the server lets them in", async () => {
+    vi.mocked(fetchJsonApi).mockResolvedValue({ boards: [] });
+    renderShell();
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    const sheet = screen.getByRole("dialog", { name: /account/i });
+    expect((await within(sheet).findByRole("link", { name: "Football Squares" })).getAttribute("href")).toBe("/squares");
+  });
+
+  it("a squares-only person doesn't get Football Squares twice (it's already their tab)", async () => {
+    memberships = [];
+    vi.mocked(fetchJsonApi).mockResolvedValue({ boards: [] });
+    renderShell();
+    const bar = screen.getByTestId("mobile-tab-bar");
+    await waitFor(() => expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual(["Squares"]));
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    const sheet = screen.getByRole("dialog", { name: /account/i });
+    expect(within(sheet).queryByRole("link", { name: "Football Squares" })).toBeNull();
   });
 
   it("adds Admin for an admin", () => {

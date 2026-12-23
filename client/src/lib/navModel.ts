@@ -183,9 +183,15 @@ export const ADMIN_SECTIONS: NavSection[] = [
 /** Every hidden page, flat. */
 export const ADMIN_LINKS: NavLink[] = ADMIN_SECTIONS.flatMap((s) => s.links);
 
-export function ACCOUNT_LINKS(isAdmin: boolean): NavLink[] {
+/**
+ * The account menu. `squares` adds Football Squares for someone the server lets
+ * in who also has the league tabs (a squares-only person already has the
+ * Squares tab, so they don't get it twice).
+ */
+export function ACCOUNT_LINKS(isAdmin: boolean, squares = false): NavLink[] {
   const links: NavLink[] = [
     { to: "/profile", label: "Profile" },
+    ...(squares ? [{ to: "/squares", label: "Football Squares" }] : []),
     { to: "/guide", label: "Help & Guide" },
     { to: "/about", label: "About" },
   ];

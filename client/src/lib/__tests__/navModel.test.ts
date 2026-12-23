@@ -202,6 +202,11 @@ describe("ACCOUNT_LINKS", () => {
   it("omits Admin for non-admins", () => {
     expect(ACCOUNT_LINKS(false).map((l) => l.to)).toEqual(["/profile", "/guide", "/about"]);
   });
+  it("adds Football Squares after Profile only when asked", () => {
+    expect(ACCOUNT_LINKS(false, true).map((l) => l.to)).toEqual(["/profile", "/squares", "/guide", "/about"]);
+    expect(ACCOUNT_LINKS(false, true)[1].label).toBe("Football Squares");
+    expect(ACCOUNT_LINKS(true).some((l) => l.to === "/squares")).toBe(false);
+  });
   it("adds Admin for admins", () => {
     const links = ACCOUNT_LINKS(true);
     expect(links.map((l) => l.to)).toEqual(["/profile", "/guide", "/about", "/admin", "/admin/style-bible"]);
