@@ -15,7 +15,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useLeague } from "../../contexts/LeagueContext";
 import { ACCOUNT_LINKS, activeTabFor, buildPrimaryTabs } from "../../lib/navModel";
-import { useSquaresOnly } from "../../hooks/useSquaresOnly";
+import { useSquaresAccess, useSquaresOnly } from "../../hooks/useSquaresOnly";
 import { Glass, SectionLabel } from "./atoms";
 import "./aurora.css";
 
@@ -60,9 +60,10 @@ export default function AuroraShell({ children }: { children: React.ReactNode })
   }, []);
 
   const squaresOnly = useSquaresOnly() === true;
+  const squaresAccess = useSquaresAccess();
   const tabs = useMemo(() => buildPrimaryTabs({ myTeamCode, squaresOnly }), [myTeamCode, squaresOnly]);
   const activeKey = activeTabFor(location.pathname, myTeamCode);
-  const accountLinks = ACCOUNT_LINKS(Boolean(user?.isAdmin));
+  const accountLinks = ACCOUNT_LINKS(Boolean(user?.isAdmin), squaresAccess && !squaresOnly);
 
   const currentLeague = squaresOnly ? undefined : leagues?.find((l: LeagueListItem) => l.id === leagueId);
   const leagueName = squaresOnly ? "Football Squares" : currentLeague?.name ?? "The Fantastic Leagues";
