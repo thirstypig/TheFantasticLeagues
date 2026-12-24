@@ -22,6 +22,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - **Staging:** none hosted (a separate Supabase project used from a local server)
 
 ## Shipped (last 60 days)
+- GA4 fixed: the app now reports page views, logins and events to the one property shared with www (G-5FS3SKCH55). Before, `ga.ts` replaced `window.gtag` with a shim that pushed plain arrays, which gtag.js ignores, so nothing after the first page reached GA and the second property (G-66ZM096S4D) got nothing. The automatic first page view is off so every page view goes through `trackPageview()` with invite tokens redacted. `VITE_GA_MEASUREMENT_ID` is no longer read.
 - Google Analytics loads only on thefantasticleagues.com, www. and app. (one list in `client/src/lib/gaHosts.ts`, copied into `index.html` and pinned by a test). Local dev had sent 77 page views from `localhost` into the real GA property in one week
 - Site admins can delete a league member's account from the admin Users page. It is refused while the person is in a league whose season isn't finished (the panel lists those leagues and teams so the commissioner can remove them or hand the team on) or runs unfinished Squares boards. Past teams keep their results as "Deleted player"; the sign-in is removed too. Today this blocks every OGBA member, since both OGBA leagues still have a 2026 season not marked finished
 - Today for someone in no league says "You're not in a league yet / Find a league" again. The league picker lands them on the public OGBA league, whose standings need membership, so they saw "Standings are unavailable"; Today now checks their memberships and asks nothing of that league (admins unchanged)
@@ -58,6 +59,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 2. Public auction-keeper leagues (not scheduled)
 
 ## Decisions changed recently
+- 2026-12-24: One GA4 property for www and the app (G-5FS3SKCH55); G-66ZM096S4D retired. Why: one property follows a visitor from the marketing site to signup, and the second one was receiving nothing.
 - 2026-12-22: Account deletion anonymizes in place (Squares rows point at the user with ON DELETE RESTRICT, and deleting them would change other people's winners and money); self-serve only for people in no league; blocked while a commissioner has an unfinished board
 - 2026-12-22: Squares-only shell turns on only when Squares is open to that person (the server answers), not for every no-league user, so a stranger never lands on a Not available page before launch
 - 2026-12-21: Football Squares, unsold Final: the leftover prize is refunded, split by squares bought (built in PR 4a)

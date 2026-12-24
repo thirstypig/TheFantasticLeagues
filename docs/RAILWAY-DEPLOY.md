@@ -56,7 +56,7 @@ Set all of these in the Railway dashboard **before the first build** (`VITE_*` v
 | `VITE_SUPABASE_ANON_KEY` | Supabase anon (not service_role) key | Inlined at build |
 | `VITE_POSTHOG_KEY` | (from PostHog) | Optional — omit to disable |
 | `VITE_POSTHOG_HOST` | `https://us.i.posthog.com` | Optional |
-| `VITE_GA_MEASUREMENT_ID` | `G-66ZM096S4D` | Optional — omit to disable GA4 |
+| ~~`VITE_GA_MEASUREMENT_ID`~~ | — | No longer read (2026-12-24): GA4 uses G-5FS3SKCH55 from code; safe to delete |
 
 ### Feature flags
 
