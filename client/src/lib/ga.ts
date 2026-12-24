@@ -1,6 +1,7 @@
 // client/src/lib/ga.ts
 // Google Analytics 4 — thin wrapper for init + helpers (lazy script injection)
 import { redactUrl } from "./redactUrl";
+import { isGaProductionHost } from "./gaHosts";
 
 const GA_MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID as string | undefined;
 
@@ -15,6 +16,8 @@ let initialized = false;
 
 export function initGA() {
   if (initialized || !GA_MEASUREMENT_ID || typeof window === "undefined") return;
+  // Local dev has VITE_GA_MEASUREMENT_ID set too; only production hosts report.
+  if (!isGaProductionHost(window.location.hostname)) return;
   initialized = true;
 
   const script = document.createElement("script");

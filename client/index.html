@@ -41,19 +41,27 @@
     <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;500;600;700&family=Sofia+Sans+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
     <!-- Google Analytics 4 — same property as www; linker stitches cross-domain sessions -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-5FS3SKCH55"></script>
     <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      // Invite links (league or squares) let anyone holding them join, and sign-in
-      // returns put tokens after "#": keep both out of the first page view. Same
-      // rule as src/lib/redactUrl.ts; other pages keep GA's default.
-      var gaConfig = { linker: { domains: ['thefantasticleagues.com', 'app.thefantasticleagues.com'] } };
-      if (location.hash || /\/join\//.test(location.pathname)) {
-        gaConfig.page_location = location.href.split('#')[0].replace(/(\/(?:squares\/)?join\/)[^/?#]+/g, '$1:token');
+      // Production hosts only, so local dev and preview URLs never report to GA.
+      // Same list as src/lib/gaHosts.ts (ga.test.ts keeps the two in step).
+      var GA_PRODUCTION_HOSTS = ['thefantasticleagues.com', 'www.thefantasticleagues.com', 'app.thefantasticleagues.com'];
+      if (GA_PRODUCTION_HOSTS.indexOf(location.hostname.toLowerCase()) !== -1) {
+        var gaScript = document.createElement('script');
+        gaScript.async = true;
+        gaScript.src = 'https://www.googletagmanager.com/gtag/js?id=G-5FS3SKCH55';
+        document.head.appendChild(gaScript);
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function gtag(){dataLayer.push(arguments);};
+        gtag('js', new Date());
+        // Invite links (league or squares) let anyone holding them join, and sign-in
+        // returns put tokens after "#": keep both out of the first page view. Same
+        // rule as src/lib/redactUrl.ts; other pages keep GA's default.
+        var gaConfig = { linker: { domains: ['thefantasticleagues.com', 'app.thefantasticleagues.com'] } };
+        if (location.hash || /\/join\//.test(location.pathname)) {
+          gaConfig.page_location = location.href.split('#')[0].replace(/(\/(?:squares\/)?join\/)[^/?#]+/g, '$1:token');
+        }
+        gtag('config', 'G-5FS3SKCH55', gaConfig);
       }
-      gtag('config', 'G-5FS3SKCH55', gaConfig);
     </script>
 
     <!-- Google AdSense -->
