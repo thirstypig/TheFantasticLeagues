@@ -49,7 +49,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - OGBA's 2026 seasons are still marked in season, which blocks the admin account delete (#586) for every OGBA member. League 20 (the real 2026 league) has all periods completed: end it in Commissioner → Season. League 1 has a leftover 2026 season that never ran (its Period 1 still "active", so the nightly sync keeps writing stats for it): remove it with `server/src/scripts/remove-leftover-season.ts` (dry run first, then --apply)
 - 2026 P4/P7 ±1 differences from OnRoto are OnRoto errors (FBST = MLB = Baseball-Reference)
 - One mobile standings test flaked once in CI (passes locally)
-- Audit advisories still needing major upgrades: react-router 7 (high), prisma 7 (high, CLI only), vite 8, eslint 10, csv-parse 7. xlsx fixed in #572
+- Audit advisories still needing major upgrades: react-router 7 (high; open redirect via user-supplied paths, and no code navigates to one), prisma 8 (high, CLI only), mermaid 13 (katex, low), csv-parse 7. Patch-level fixes for es-toolkit, parse5, minimatch, vitest 4.1.12 and qs (express 4.22.3) applied 2026-12-24; xlsx fixed in #572
 
 ## Next phases (in order)
 - Football Squares (/squares): built and live but hidden (#573–#583); next a prod dry run with one tester (Supabase redirect URL, sign-in email reaching a non-team address), then SQUARES_OPEN=true; target before the Super Bowl (Feb 14, 2027)
