@@ -1,6 +1,6 @@
 # STATUS
 
-**Last updated:** 2026-12-23
+**Last updated:** 2026-12-24
 
 ## One-line description
 The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with auctions, keepers and a commissioner. It replaces spreadsheets and OnRoto for the OGBA league.
@@ -22,6 +22,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - **Staging:** none hosted (a separate Supabase project used from a local server)
 
 ## Shipped (last 60 days)
+- Google Analytics loads only on thefantasticleagues.com, www. and app. (one list in `client/src/lib/gaHosts.ts`, copied into `index.html` and pinned by a test). Local dev had sent 77 page views from `localhost` into the real GA property in one week
 - Site admins can delete a league member's account from the admin Users page. It is refused while the person is in a league whose season isn't finished (the panel lists those leagues and teams so the commissioner can remove them or hand the team on) or runs unfinished Squares boards. Past teams keep their results as "Deleted player"; the sign-in is removed too. Today this blocks every OGBA member, since both OGBA leagues still have a 2026 season not marked finished
 - Today for someone in no league says "You're not in a league yet / Find a league" again. The league picker lands them on the public OGBA league, whose standings need membership, so they saw "Standings are unavailable"; Today now checks their memberships and asks nothing of that league (admins unchanged)
 - Phone standings for a pitching-only league no longer flash with no tab selected (this also turned main CI red at random)
