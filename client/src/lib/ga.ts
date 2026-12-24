@@ -44,6 +44,11 @@ export function initGA() {
   window.gtag("config", GA_MEASUREMENT_ID, { send_page_view: false });
 }
 
+/** Config fields for a repeat `config`: no page view, redacted location. */
+function quietConfig() {
+  return { send_page_view: false, page_location: redactUrl(window.location.href) };
+}
+
 /** Identify the logged-in user. Call on login / session restore. */
 export function identifyUser(user: {
   id: string;
@@ -52,15 +57,16 @@ export function identifyUser(user: {
   isAdmin: boolean;
 }) {
   if (!initialized) return;
-  // send_page_view: false — a repeated `config` would otherwise log an extra page view.
-  window.gtag("config", GA_MEASUREMENT_ID, { user_id: user.id, send_page_view: false });
+  // A repeated `config` resets page_location to the raw URL and logs a page view
+  // unless told otherwise: pass both, so invite tokens never reach GA.
+  window.gtag("config", GA_MEASUREMENT_ID, { user_id: user.id, ...quietConfig() });
   window.gtag("set", "user_properties", { is_admin: user.isAdmin });
 }
 
 /** Reset identity on logout. */
 export function resetUser() {
   if (!initialized) return;
-  window.gtag("config", GA_MEASUREMENT_ID, { user_id: null, send_page_view: false });
+  window.gtag("config", GA_MEASUREMENT_ID, { user_id: null, ...quietConfig() });
 }
 
 /** Track a custom event. */
@@ -72,6 +78,9 @@ export function track(event: string, properties?: Record<string, unknown>) {
 /** Fire a page_view — call on every route change. */
 export function trackPageview() {
   if (!initialized) return;
+  // Later automatic events (scroll, engagement) take page_location from `set`,
+  // so they carry the redacted address too, not the raw URL.
+  window.gtag("set", { page_location: redactUrl(window.location.href) });
   window.gtag("event", "page_view", {
     page_path: redactUrl(window.location.pathname + window.location.search),
     page_location: redactUrl(window.location.href),

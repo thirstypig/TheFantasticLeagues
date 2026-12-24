@@ -122,8 +122,28 @@ describe("initGA and the tracking calls", () => {
       expect(Array.isArray(entry)).toBe(false);
       expect(Object.prototype.toString.call(entry)).toBe("[object Arguments]");
     }
-    expect(commands().map((c) => c[0])).toEqual(["js", "config", "event"]);
+    expect(commands().map((c) => c[0])).toEqual(["js", "config", "set", "event"]);
     expect(commands()[1]).toEqual(["config", "G-5FS3SKCH55", { send_page_view: false }]);
+  });
+
+  it("never sends an invite token: page views, later events and identity calls all carry the redacted URL", async () => {
+    onProductionHost();
+    window.history.pushState({}, "", "/squares/join/SECRET123");
+    try {
+      const ga = await import("../ga");
+      ga.initGA();
+      ga.trackPageview();
+      ga.identifyUser({ id: "u1", email: "a@b.c", isAdmin: false });
+      ga.resetUser();
+      expect(JSON.stringify(commands())).not.toContain("SECRET123");
+      const set = commands().find((c) => c[0] === "set");
+      expect(set?.[1]).toEqual({ page_location: expect.stringContaining("/squares/join/") });
+      for (const c of commands().filter((c) => c[0] === "config").slice(1)) {
+        expect(c[2]).toHaveProperty("page_location");
+      }
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
   });
 
   it("identity calls never log an extra page view", async () => {
