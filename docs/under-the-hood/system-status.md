@@ -34,7 +34,7 @@ updated: 2026-08-31
 | Resend — transactional email | `RESEND_API_KEY` | ✅ configured |
 | Web push — VAPID | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | ✅ configured |
 | PostHog — product analytics | `VITE_POSTHOG_KEY` | ✅ configured |
-| Google Analytics | `VITE_GA_MEASUREMENT_ID` | ✅ configured |
+| Google Analytics | G-5FS3SKCH55 in code (no env var) | ✅ configured |
 | YouTube API | `YOUTUBE_API_KEY` | ✅ configured |
 | IP hashing secret | `IP_HASH_SECRET` | ✅ configured |
 
