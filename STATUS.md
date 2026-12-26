@@ -1,6 +1,6 @@
 # STATUS
 
-**Last updated:** 2026-12-25
+**Last updated:** 2026-12-26
 
 ## One-line description
 The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with auctions, keepers and a commissioner. It replaces spreadsheets and OnRoto for the OGBA league.
@@ -51,7 +51,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - Past seasons archive (2003–2025): data cleanup. 8,098 roster names in the player check, 244 still need a person to decide (the commissioner now has All teams access). Re-scoring is on hold until the rosters are complete
 
 ## Open bugs / known issues
-- OGBA's 2026 seasons are still marked in season, which blocks the admin account delete (#586) for every OGBA member. League 20 (the real 2026 league) has all periods completed: end it in Commissioner → Season. League 1 has a leftover 2026 season that never ran (its Period 1 still "active", so the nightly sync keeps writing stats for it): remove it with `server/src/scripts/remove-leftover-season.ts` (dry run first, then --apply)
+- OGBA's 2026 seasons are still marked in season, which blocks the admin account delete (#586) for every OGBA member. League 20 ("OGBA · 2026", the real 2026 league) has all periods completed: end it in Commissioner → Season and periods → "End 2026 season" (#594). League 1 ("OGBA · 2025"; never close its periods or end it) has a leftover 2026 season that never ran (its Period 1 still "active", so the nightly sync keeps writing stats for it): remove it with `server/src/scripts/remove-leftover-season.ts` (dry run first, then --apply)
 - 2026 P4/P7 ±1 differences from OnRoto are OnRoto errors (FBST = MLB = Baseball-Reference)
 - One mobile standings test flaked once in CI (passes locally)
 - Audit advisories still needing major upgrades: react-router 7 (high; open redirect via user-supplied paths, and no code navigates to one), prisma 8 (high, CLI only), mermaid 13 (katex, low), csv-parse 7. Patch-level fixes for es-toolkit, parse5, minimatch, vitest 4.1.12 and qs (express 4.22.3) applied 2026-12-24; xlsx fixed in #572
