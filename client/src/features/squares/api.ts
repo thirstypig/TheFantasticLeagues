@@ -1,19 +1,11 @@
 import { API_BASE, ApiError, fetchJsonApi } from "../../api/base";
+import { parseScoreboard, scoreboardUrl, type FeedGame } from "@shared/api/espnScoreboard";
 
 export type SquaresSport = "NFL" | "NCAAF";
 export type SquaresStatus = "OPEN" | "LOCKED" | "FINAL" | "CANCELLED";
 export type GridSize = 5 | 10;
 
-export interface FeedGame {
-  espnEventId: string;
-  kickoffAt: string;
-  awayTeam: string;
-  homeTeam: string;
-  awayAbbr: string | null;
-  homeAbbr: string | null;
-  awayLogoUrl: string | null;
-  homeLogoUrl: string | null;
-}
+export type { FeedGame };
 
 /** A game chosen from the list or typed in, carried from step 1 to step 2. */
 export interface ChosenGame extends Omit<FeedGame, "espnEventId"> {
@@ -95,10 +87,22 @@ export const getBoard = (id: number) => fetchJsonApi<BoardView>(`${base}/boards/
 export const createBoard = (input: BoardSettingsInput) =>
   fetchJsonApi<{ id: number; inviteToken: string }>(`${base}/boards`, { method: "POST", body: JSON.stringify(input) });
 
-export const getGames = (sport: SquaresSport, date: string) =>
-  fetchJsonApi<{ games: FeedGame[]; unavailable: boolean }>(
-    `${base}/games?sport=${encodeURIComponent(sport)}&date=${encodeURIComponent(date)}`,
-  );
+/**
+ * One day's games. Fetched from ESPN in the browser, because ESPN answers 403 to
+ * our servers (Railway); the server route is the fallback. Plain fetch on
+ * purpose: fetchJsonApi would send the sign-in token to ESPN.
+ */
+export async function getGames(sport: SquaresSport, date: string): Promise<{ games: FeedGame[]; unavailable: boolean }> {
+  try {
+    const res = await fetch(scoreboardUrl(sport, date), { signal: AbortSignal.timeout(5000), credentials: "omit" });
+    if (!res.ok) throw new Error(`ESPN answered ${res.status}`);
+    return { games: parseScoreboard(await res.json()), unavailable: false };
+  } catch {
+    return fetchJsonApi<{ games: FeedGame[]; unavailable: boolean }>(
+      `${base}/games?sport=${encodeURIComponent(sport)}&date=${encodeURIComponent(date)}`,
+    );
+  }
+}
 
 export const getInvite = (token: string) =>
   fetchJsonApi<InvitePreview>(`${API_BASE}/public/squares/invite/${encodeURIComponent(token)}`);
