@@ -14,7 +14,7 @@ import type { LeagueListItem } from "../../api";
 import { useAuth } from "../../auth/AuthProvider";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useLeague } from "../../contexts/LeagueContext";
-import { ACCOUNT_LINKS, activeTabFor, buildPrimaryTabs } from "../../lib/navModel";
+import { ACCOUNT_LINKS, activeTabFor, buildPrimaryTabs, isSquaresPath } from "../../lib/navModel";
 import { useSquaresAccess, useSquaresOnly } from "../../hooks/useSquaresOnly";
 import { Glass, SectionLabel } from "./atoms";
 import "./aurora.css";
@@ -61,12 +61,15 @@ export default function AuroraShell({ children }: { children: React.ReactNode })
 
   const squaresOnly = useSquaresOnly() === true;
   const squaresAccess = useSquaresAccess();
-  const tabs = useMemo(() => buildPrimaryTabs({ myTeamCode, squaresOnly }), [myTeamCode, squaresOnly]);
+  // Squares pages use the Squares frame for everyone; squares-only people always have it.
+  const inSquares = isSquaresPath(location.pathname);
+  const squaresFrame = squaresOnly || inSquares;
+  const tabs = useMemo(() => buildPrimaryTabs({ myTeamCode, squaresOnly: squaresFrame }), [myTeamCode, squaresFrame]);
   const activeKey = activeTabFor(location.pathname, myTeamCode);
-  const accountLinks = ACCOUNT_LINKS(Boolean(user?.isAdmin), squaresAccess && !squaresOnly);
+  const accountLinks = ACCOUNT_LINKS(Boolean(user?.isAdmin), squaresAccess && !squaresFrame, inSquares && !squaresOnly);
 
-  const currentLeague = squaresOnly ? undefined : leagues?.find((l: LeagueListItem) => l.id === leagueId);
-  const leagueName = squaresOnly ? "Football Squares" : currentLeague?.name ?? "The Fantastic Leagues";
+  const currentLeague = squaresFrame ? undefined : leagues?.find((l: LeagueListItem) => l.id === leagueId);
+  const leagueName = squaresFrame ? "Football Squares" : currentLeague?.name ?? "The Fantastic Leagues";
 
   async function handleLogout() {
     setAccountOpen(false);
@@ -221,7 +224,7 @@ export default function AuroraShell({ children }: { children: React.ReactNode })
                   {user?.email ?? "Signed in"}
                 </div>
 
-                {!squaresOnly && leagues && leagues.length > 1 && (
+                {!squaresFrame && leagues && leagues.length > 1 && (
                   <>
                     <SectionLabel>Switch League</SectionLabel>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 12 }}>

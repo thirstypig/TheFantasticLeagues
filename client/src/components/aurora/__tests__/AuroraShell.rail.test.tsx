@@ -79,6 +79,38 @@ describe("AuroraShell left rail", () => {
     expect(screen.queryByRole("button", { name: "Football Squares" })).toBeNull();
   });
 
+  it("Squares pages get the Squares frame for league members too: no league tabs or league name", async () => {
+    vi.mocked(fetchJsonApi).mockResolvedValue({ boards: [] });
+    renderAt("/squares/new");
+    const rail = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(within(rail).getAllByRole("link").map((l) => l.textContent)).toEqual(["Squares"]);
+    expect(screen.getByText("Football Squares")).toBeInTheDocument();
+    expect(screen.queryByText(/OGBA/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    // The way back to baseball, and no league switcher inside Squares.
+    expect(screen.getByRole("button", { name: "Fantasy baseball" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "OGBA · 2026" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Football Squares" })).toBeNull();
+  });
+
+  it("leaving Squares brings the league frame back (no baseball link off Squares pages)", () => {
+    renderAt("/league");
+    const rail = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(within(rail).getAllByRole("link")).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    expect(screen.queryByRole("button", { name: "Fantasy baseball" })).toBeNull();
+  });
+
+  it("a squares-only person gets no baseball link (they have no league)", async () => {
+    memberships = [];
+    vi.mocked(fetchJsonApi).mockResolvedValue({ boards: [] });
+    renderAt("/squares");
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    await waitFor(() => expect(fetchJsonApi).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(screen.queryByRole("button", { name: "Fantasy baseball" })).toBeNull();
+  });
+
   it("publishes zero shell insets (no top bar, no bottom bar on desktop)", () => {
     const { container } = renderAt("/");
     const root = container.firstElementChild as HTMLElement;
