@@ -8,7 +8,7 @@ phase: null
 owner: james
 tags: [docs-system]
 links: [DOC-001]
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # Repo statistics
@@ -21,15 +21,15 @@ updated: 2026-12-24
 > — see the roadmap and the changelog. Nothing on this page should be used to feel
 > productive.
 
-*Generated 2026-12-24 from 2,048 git-tracked files.*
+*Generated 2026-12-26 from 2,050 git-tracked files.*
 
 ## Code
 
 | Type | Files | Lines |
 |---|---:|---:|
-| `.ts` | 749 | 126,652 |
+| `.ts` | 751 | 126,855 |
 | `.tsx` | 422 | 100,315 |
-| `.md` | 589 | 72,783 |
+| `.md` | 589 | 72,786 |
 | `.json` | 36 | 35,862 |
 | `.css` | 19 | 2,927 |
 | `.sql` | 51 | 2,613 |
@@ -38,7 +38,7 @@ updated: 2026-12-24
 | `.js` | 9 | 1,280 |
 | `.cjs` | 4 | 650 |
 | `.yml` | 2 | 201 |
-| **All tracked** | **2,044** | **375,768** |
+| **All tracked** | **2,046** | **375,982** |
 
 <sub>Excludes the 4 files this script generates — they are output, not authored work, and counting them would make this report unable to converge on its own line total.</sub>
 
@@ -124,7 +124,7 @@ unrelated frontmatter vocabularies and are deliberately excluded from the tables
 
 Planning status: 34/82 planning tasks done, 0 in progress.
 
-`server/data/planning.json` last updated **2026-11-18** (36 days ago).
+`server/data/planning.json` last updated **2026-11-18** (38 days ago).
 
-> ⚠️ The canonical roadmap source is **36 days stale**. Numbers above are honest; the *plan* they describe may not be.
+> ⚠️ The canonical roadmap source is **38 days stale**. Numbers above are honest; the *plan* they describe may not be.
 
