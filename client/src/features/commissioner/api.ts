@@ -649,6 +649,15 @@ export async function getCommissionerSeason(leagueId: number): Promise<CurrentSe
   return resp.data ?? null;
 }
 
+/** End the season (IN_SEASON -> COMPLETED). The server refuses while any period is still open. */
+export async function endCommissionerSeason(seasonId: number): Promise<CurrentSeason> {
+  const resp = await fetchJsonApi<{ data: CurrentSeason }>(`${API_BASE}/seasons/${seasonId}/transition`, {
+    method: "POST",
+    body: JSON.stringify({ status: "COMPLETED" }),
+  });
+  return resp.data;
+}
+
 export async function createSeasonPeriod(data: {
   leagueId: number;
   seasonId: number;

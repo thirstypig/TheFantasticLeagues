@@ -1,13 +1,14 @@
 // Season and periods (Style Bible screen 22): list the season's periods, add the
 // next one, edit or delete pending ones. Starting and closing stay on their own
-// guided pages; there is no raw status control here.
+// guided pages. Once every period is closed, the last step (end the season) shows
+// at the top; it used to sit behind the "Season status" link only.
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError } from "../../../api/base";
 import { ConfirmSheet } from "../../../components/shared/ConfirmSheet";
 import { useToast } from "../../../contexts/ToastContext";
 import { CardError, LINK, PRIMARY, SECONDARY, Skeleton } from "../components/cardParts";
-import { createSeasonPeriod, deleteSeasonPeriod, getCommissionerSeason, updateSeasonPeriod, type CurrentSeason, type SeasonPeriodRow } from "../api";
+import { createSeasonPeriod, deleteSeasonPeriod, endCommissionerSeason, getCommissionerSeason, updateSeasonPeriod, type CurrentSeason, type SeasonPeriodRow } from "../api";
 import { CommissionerOnly } from "../components/CommissionerOnly";
 import "../commissioner.css";
 
@@ -226,6 +227,9 @@ function SeasonPageBody() {
   const [toDelete, setToDelete] = useState<SeasonPeriodRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const deleteInFlight = useRef(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const endInFlight = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -256,6 +260,23 @@ function SeasonPageBody() {
     }
   }
 
+  async function endSeason() {
+    if (endInFlight.current || !season) return;
+    endInFlight.current = true;
+    setEnding(true);
+    try {
+      const updated = await endCommissionerSeason(season.id);
+      setSeason((s) => (s ? { ...s, status: updated.status } : s));
+      toast(`The ${season.year} season is over`, "success");
+    } catch (err) {
+      toast(errorMessage(err, "Couldn’t end the season."), "error");
+    } finally {
+      endInFlight.current = false;
+      setEnding(false);
+      setConfirmEnd(false);
+    }
+  }
+
   const back = <Link to={base} style={LINK}>‹ Commissioner</Link>;
   const title = <h1 style={{ margin: "0 0 8px", fontSize: 24, fontWeight: 700, color: "var(--am-text)" }}>Season and periods</h1>;
   const shell = (children: React.ReactNode) => (
@@ -264,15 +285,39 @@ function SeasonPageBody() {
 
   if (failed) return shell(<CardError>Couldn’t load the season.</CardError>);
   if (season === undefined) return shell(<div style={CARD}><Skeleton /></div>);
-  if (season === null) return shell(<p style={{ margin: 0, fontSize: 17, color: "var(--am-text-muted)" }}>No season is set up for this league yet.</p>);
+  // The server only returns a season that isn't COMPLETED, so null also follows an ended season.
+  if (season === null) return shell(
+    <>
+      <p style={{ margin: 0, fontSize: 17, color: "var(--am-text-muted)" }}>No season in progress. Past seasons are complete; set up the next one under Season status.</p>
+      <Link to={`${base}/archive`} style={{ ...LINK, marginTop: 8 }}>Season status ›</Link>
+    </>,
+  );
 
   const sorted = [...season.periods].sort((a, b) => day(a.startDate).localeCompare(day(b.startDate)));
   const nextId = sorted.find((p) => p.status === "pending")?.id;
   const chipFor = (p: SeasonPeriodRow): "Closed" | "Now" | "Next" | "Upcoming" =>
     p.status === "completed" ? "Closed" : p.status === "active" ? "Now" : p.id === nextId ? "Next" : "Upcoming";
+  const allClosed = sorted.length > 0 && sorted.every((p) => p.status === "completed");
+  const canEnd = season.status === "IN_SEASON" && allClosed;
 
   return shell(
     <>
+      {canEnd && (
+        <section style={{ ...CARD, padding: 16, marginBottom: 16 }} aria-labelledby="end-season-title">
+          <h2 id="end-season-title" style={{ margin: "0 0 4px", fontSize: 17, fontWeight: 700, color: "var(--am-text)" }}>
+            Last step: end the {season.year} season
+          </h2>
+          <p style={{ margin: "0 0 12px", fontSize: 17, color: "var(--am-text-muted)" }}>
+            All {sorted.length} periods are closed. Ending the season marks it complete and makes the final standings official.
+          </p>
+          <button type="button" style={{ ...PRIMARY, maxWidth: 360 }} onClick={() => setConfirmEnd(true)}>
+            End {season.year} season
+          </button>
+        </section>
+      )}
+      {season.status === "COMPLETED" && (
+        <p style={{ margin: "0 0 16px", fontSize: 17, color: "var(--am-text-muted)" }}>The {season.year} season is complete.</p>
+      )}
       <div className="season-cols">
         <div style={CARD}>
           {sorted.length === 0 ? (
@@ -291,11 +336,13 @@ function SeasonPageBody() {
             ))
           )}
         </div>
-        <AddPeriodForm
-          key={season.periods.length}
-          season={season}
-          onAdded={(p) => setSeason((s) => s && { ...s, periods: [...s.periods, p] })}
-        />
+        {season.status !== "COMPLETED" && (
+          <AddPeriodForm
+            key={season.periods.length}
+            season={season}
+            onAdded={(p) => setSeason((s) => s && { ...s, periods: [...s.periods, p] })}
+          />
+        )}
       </div>
       <Link to={`${base}/archive`} style={{ ...LINK, marginTop: 8 }}>Season status ›</Link>
       <ConfirmSheet
@@ -306,6 +353,15 @@ function SeasonPageBody() {
         busy={deleting}
         onConfirm={confirmDelete}
         onCancel={() => setToDelete(null)}
+      />
+      <ConfirmSheet
+        open={confirmEnd}
+        title={`End the ${season.year} season?`}
+        body="The season will be marked complete. This can't be undone from the app."
+        confirmLabel={`End ${season.year} season`}
+        busy={ending}
+        onConfirm={endSeason}
+        onCancel={() => setConfirmEnd(false)}
       />
     </>,
   );
