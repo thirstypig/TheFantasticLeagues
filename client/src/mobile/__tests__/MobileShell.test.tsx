@@ -168,6 +168,23 @@ describe("MobileShell — account sheet", () => {
     expect(within(sheet).queryByRole("link", { name: "Football Squares" })).toBeNull();
   });
 
+  it("on Squares pages a league member gets the Squares frame and a way back to baseball", async () => {
+    vi.mocked(fetchJsonApi).mockResolvedValue({ boards: [] });
+    renderShell("/squares/new");
+    const bar = screen.getByTestId("mobile-tab-bar");
+    expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual(["Squares"]);
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    const sheet = screen.getByRole("dialog", { name: /account/i });
+    expect(within(sheet).getByRole("link", { name: "Fantasy baseball" }).getAttribute("href")).toBe("/");
+    expect(within(sheet).queryByRole("link", { name: "Football Squares" })).toBeNull();
+  });
+
+  it("has no baseball link off Squares pages", () => {
+    renderShell();
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    expect(within(screen.getByRole("dialog", { name: /account/i })).queryByRole("link", { name: "Fantasy baseball" })).toBeNull();
+  });
+
   it("adds Admin for an admin", () => {
     isAdmin = true;
     renderShell();

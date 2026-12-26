@@ -48,6 +48,15 @@ function isUnder(pathname: string, prefix: string): boolean {
 }
 
 /** Which primary tab is active for a path, or null when the page belongs to no tab. */
+/**
+ * Football Squares is a separate game: its pages get their own frame (one
+ * Squares tab, no league name or switcher) for everyone, not only for
+ * squares-only people.
+ */
+export function isSquaresPath(pathname: string): boolean {
+  return pathname === "/squares" || pathname.startsWith("/squares/");
+}
+
 export function activeTabFor(
   pathname: string,
   myTeamCode: string | null | undefined,
@@ -186,12 +195,14 @@ export const ADMIN_LINKS: NavLink[] = ADMIN_SECTIONS.flatMap((s) => s.links);
 /**
  * The account menu. `squares` adds Football Squares for someone the server lets
  * in who also has the league tabs (a squares-only person already has the
- * Squares tab, so they don't get it twice).
+ * Squares tab, so they don't get it twice). `baseball` is the way back from
+ * the Squares frame to the league pages, for people who have them.
  */
-export function ACCOUNT_LINKS(isAdmin: boolean, squares = false): NavLink[] {
+export function ACCOUNT_LINKS(isAdmin: boolean, squares = false, baseball = false): NavLink[] {
   const links: NavLink[] = [
     { to: "/profile", label: "Profile" },
     ...(squares ? [{ to: "/squares", label: "Football Squares" }] : []),
+    ...(baseball ? [{ to: "/", label: "Fantasy baseball" }] : []),
     { to: "/guide", label: "Help & Guide" },
     { to: "/about", label: "About" },
   ];

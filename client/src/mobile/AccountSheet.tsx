@@ -11,6 +11,8 @@ interface AccountSheetProps {
   isAdmin: boolean;
   /** Show Football Squares (see ACCOUNT_LINKS). */
   squares?: boolean;
+  /** Show the way back to fantasy baseball (on Squares pages, for people with the league tabs). */
+  baseball?: boolean;
   onClose: () => void;
   onSignOut: () => void;
 }
@@ -32,7 +34,7 @@ const rowStyle: React.CSSProperties = {
   cursor: "pointer",
 };
 
-export function AccountSheet({ isAdmin, squares = false, onClose, onSignOut }: AccountSheetProps) {
+export function AccountSheet({ isAdmin, squares = false, baseball = false, onClose, onSignOut }: AccountSheetProps) {
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -89,7 +91,7 @@ export function AccountSheet({ isAdmin, squares = false, onClose, onSignOut }: A
           paddingBottom: "env(safe-area-inset-bottom)",
         }}
       >
-        {ACCOUNT_LINKS(isAdmin, squares).map((l) => (
+        {ACCOUNT_LINKS(isAdmin, squares, baseball).map((l) => (
           <Link key={l.to} to={l.to} onClick={onClose} style={rowStyle}>
             {l.label}
           </Link>
