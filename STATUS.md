@@ -22,6 +22,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - **Staging:** none hosted (a separate Supabase project used from a local server)
 
 ## Shipped (last 60 days)
+- Ending a season is now a clear step: once every period is closed, Commissioner → Season and periods shows "End 2026 season" at the top (with a confirm). It used to sit behind a small "Season status" link
 - Football Squares has its own frame for everyone: on /squares pages the nav shows only Squares (no OGBA name, league tabs or league switcher); league members get a "Fantasy baseball" link in the account menu to go back
 - Football Squares game list loads again: ESPN refuses our server (403), so the page now reads ESPN's scoreboard from the browser (the server route stays as a fallback), and the security policy now allows ESPN's scoreboard and team logos
 - GA4 fixed: the app now reports page views, logins and events to the one property shared with www (G-5FS3SKCH55). Before, `ga.ts` replaced `window.gtag` with a shim that pushed plain arrays, which gtag.js ignores, so nothing after the first page reached GA and the second property (G-66ZM096S4D) got nothing. The automatic first page view is off so every page view goes through `trackPageview()` with invite tokens redacted. `VITE_GA_MEASUREMENT_ID` is no longer read.

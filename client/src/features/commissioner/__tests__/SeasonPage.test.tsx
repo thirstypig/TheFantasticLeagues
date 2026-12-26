@@ -13,6 +13,7 @@ vi.mock("../api", () => ({
   createSeasonPeriod: vi.fn(),
   updateSeasonPeriod: vi.fn(),
   deleteSeasonPeriod: vi.fn(),
+  endCommissionerSeason: vi.fn(),
 }));
 
 import * as api from "../api";
@@ -162,5 +163,63 @@ describe("SeasonPage", () => {
     renderPage();
     expect(screen.getByText("Commissioners only.")).toBeTruthy();
     expect(m.getCommissionerSeason).not.toHaveBeenCalled();
+  });
+
+  it("offers no end-season step while a period is still open", async () => {
+    renderPage();
+    await screen.findByText("Period 9");
+    expect(screen.queryByRole("button", { name: "End 2026 season" })).toBeNull();
+  });
+
+  it("offers no end-season step for a season that has no periods", async () => {
+    m.getCommissionerSeason.mockResolvedValue(season([]));
+    renderPage();
+    await screen.findByText(/No periods yet/);
+    expect(screen.queryByRole("button", { name: "End 2026 season" })).toBeNull();
+  });
+
+  it("once every period is closed, ends the season after a confirm", async () => {
+    m.getCommissionerSeason.mockResolvedValue(season([
+      p(1, "Period 1", "2026-03-26", "2026-04-18", "completed"),
+      p(2, "Period 2", "2026-04-19", "2026-05-16", "completed"),
+    ]));
+    m.endCommissionerSeason.mockResolvedValue({ ...season([
+      p(1, "Period 1", "2026-03-26", "2026-04-18", "completed"),
+      p(2, "Period 2", "2026-04-19", "2026-05-16", "completed"),
+    ]), status: "COMPLETED" });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "End 2026 season" }));
+    expect(screen.getByText("All 2 periods are closed.", { exact: false })).toBeTruthy();
+    expect(m.endCommissionerSeason).not.toHaveBeenCalled(); // the first click only opens the confirm
+    const sheet = screen.getByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("button", { name: "End 2026 season" }));
+    await waitFor(() => expect(m.endCommissionerSeason).toHaveBeenCalledWith(5));
+    expect(await screen.findByText("The 2026 season is complete.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "End 2026 season" })).toBeNull();
+    expect(mockToast).toHaveBeenCalledWith("The 2026 season is over", "success");
+  });
+
+  it("shows the server's reason when ending fails and keeps the step", async () => {
+    m.getCommissionerSeason.mockResolvedValue(season([
+      p(1, "Period 1", "2026-03-26", "2026-04-18", "completed"),
+      p(2, "Period 2", "2026-04-19", "2026-05-16", "completed"),
+    ]));
+    m.endCommissionerSeason.mockRejectedValue(new Error("1 period(s) are not completed yet"));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "End 2026 season" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "End 2026 season" }));
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith("1 period(s) are not completed yet", "error"));
+    expect(screen.getByRole("button", { name: "End 2026 season" })).toBeTruthy();
+  });
+
+  it("a completed season shows that it is complete and no end step", async () => {
+    m.getCommissionerSeason.mockResolvedValue({ ...season([
+      p(1, "Period 1", "2026-03-26", "2026-04-18", "completed"),
+      p(2, "Period 2", "2026-04-19", "2026-05-16", "completed"),
+    ]), status: "COMPLETED" });
+    renderPage();
+    expect(await screen.findByText("The 2026 season is complete.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "End 2026 season" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add period" })).toBeNull();
   });
 });
