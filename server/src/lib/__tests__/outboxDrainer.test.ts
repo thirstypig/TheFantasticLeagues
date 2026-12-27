@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // ── Hoisted mocks ────────────────────────────────────────────────
 
@@ -28,6 +28,7 @@ vi.mock("../logger.js", () => ({
 import {
   drainOutboxOnce,
   enqueueIlFeeReconcile,
+  requeueOutboxEvent,
   startOutboxDrainer,
   stopOutboxDrainer,
 } from "../outboxDrainer.js";
@@ -236,30 +237,79 @@ describe("enqueueIlFeeReconcile", () => {
 // ── startOutboxDrainer / stopOutboxDrainer ───────────────────────
 
 describe("startOutboxDrainer", () => {
-  it("is idempotent — calling twice does not create a second timer", async () => {
-    vi.useFakeTimers();
-    try {
-      startOutboxDrainer();
-      startOutboxDrainer(); // should no-op
-      // One setInterval means exactly one scheduled tick per 5s window
-      await vi.advanceTimersByTimeAsync(5_100);
-      // Drainer ticks → $queryRaw called once per tick (not twice)
-      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
-    } finally {
-      stopOutboxDrainer();
-      vi.useRealTimers();
-    }
+  const EVENT = { id: 42, kind: "IL_FEE_RECONCILE", payload: { leagueId: 1, periodIds: [7] }, attempts: 0 };
+  const passes = () => mockPrisma.$queryRaw.mock.calls.length;
+
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    stopOutboxDrainer();
+    vi.useRealTimers();
   });
 
-  it("stopOutboxDrainer clears the interval", async () => {
-    vi.useFakeTimers();
-    try {
-      startOutboxDrainer();
-      stopOutboxDrainer();
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+  it("looks once after a start, then leaves an empty table alone for a month", async () => {
+    startOutboxDrainer();
+    startOutboxDrainer(); // no second timer
+    await vi.advanceTimersByTimeAsync(30 * 24 * 3600_000);
+    expect(passes()).toBe(1);
+  });
+
+  it("🔴 enqueuing wakes it: the event is billed within seconds", async () => {
+    startOutboxDrainer();
+    await vi.advanceTimersByTimeAsync(3600_000);
+    mockPrisma.$queryRaw.mockResolvedValueOnce([EVENT]);
+    await enqueueIlFeeReconcile(null, 1, [7]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(mockReconcileIlFeesForPeriods).toHaveBeenCalledWith(1, [7], { actorUserId: null });
+    await vi.advanceTimersByTimeAsync(3600_000);
+    expect(passes()).toBe(3); // start, the event, and one more to see it is empty
+  });
+
+  it("wakes for a re-queued event", async () => {
+    startOutboxDrainer();
+    await vi.advanceTimersByTimeAsync(3600_000);
+    await requeueOutboxEvent(42);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(passes()).toBe(2);
+  });
+
+  it("keeps retrying a failing event until the query stops returning it", async () => {
+    mockReconcileIlFeesForPeriods.mockRejectedValue(new Error("boom"));
+    for (let attempts = 0; attempts < 5; attempts++) mockPrisma.$queryRaw.mockResolvedValueOnce([{ ...EVENT, attempts }]);
+    startOutboxDrainer();
+    await vi.advanceTimersByTimeAsync(3600_000);
+    expect(mockReconcileIlFeesForPeriods).toHaveBeenCalledTimes(5);
+    expect(passes()).toBe(6);
+  });
+
+  it("🔴 an event enqueued while a pass is running is not missed", async () => {
+    let finish!: (rows: unknown[]) => void;
+    mockPrisma.$queryRaw.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    startOutboxDrainer();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await enqueueIlFeeReconcile(null, 1, [7]);
+    finish([]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(passes()).toBe(2);
+  });
+
+  it("tries again a minute after a database error", async () => {
+    mockPrisma.$queryRaw.mockRejectedValueOnce(new Error("down"));
+    startOutboxDrainer();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(passes()).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(passes()).toBe(2);
+  });
+
+  it("a script that enqueues without starting the drainer gets no timer", async () => {
+    await enqueueIlFeeReconcile(null, 1, [7]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stopOutboxDrainer clears the timer", async () => {
+    startOutboxDrainer();
+    stopOutboxDrainer();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(passes()).toBe(0);
   });
 });

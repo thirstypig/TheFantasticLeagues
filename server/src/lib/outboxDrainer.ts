@@ -1,7 +1,13 @@
 // server/src/lib/outboxDrainer.ts
-// In-process drainer for OutboxEvent rows. Polls every 5 seconds, picks
-// uncompleted rows via SELECT ... FOR UPDATE SKIP LOCKED, processes by
-// kind, and marks completedAt on success.
+// In-process drainer for OutboxEvent rows. Picks uncompleted rows via
+// SELECT ... FOR UPDATE SKIP LOCKED, processes by kind, and marks completedAt
+// on success.
+//
+// It sleeps when the table is empty and is woken by whatever adds work
+// (`wakeOutboxDrainer`). It used to poll every 5 seconds all year, which alone
+// kept the database from ever going idle. A row added by a script or another
+// process is found by the health check in index.ts (hourly in season, daily
+// otherwise) or at the next start.
 //
 // Forward-compatible with pg-boss: when FBST goes multi-container, the
 // contract here (outbox table + kind-based dispatch) maps 1:1 onto
@@ -21,12 +27,17 @@ type OutboxPayloadFeeReconcile = {
   periodIds: number[];
 };
 
+/** Between an enqueue (or a pass that found work) and the next pass. */
 const POLL_INTERVAL_MS = 5_000;
+/** After a pass that threw, e.g. the database was unreachable. */
+const ERROR_RETRY_MS = 60_000;
 const BATCH_SIZE = 10;
 const MAX_ATTEMPTS = 5;
 
+let started = false;
 let timer: NodeJS.Timeout | null = null;
 let draining = false;
+let wokenWhileDraining = false;
 
 /**
  * Pull up to BATCH_SIZE uncompleted events under SKIP LOCKED + process
@@ -112,6 +123,9 @@ export async function enqueueIlFeeReconcile(
       payload: { leagueId, periodIds } as any,
     },
   });
+  // Fires before the commit when the caller passes a tx; the delay covers it,
+  // and the health check covers a transaction slower than that.
+  wakeOutboxDrainer();
 }
 
 /**
@@ -192,6 +206,7 @@ export async function requeueOutboxEvent(id: number): Promise<void> {
     where: { id },
     data: { attempts: 0, lastError: null },
   });
+  wakeOutboxDrainer();
   logger.info({ id }, "outbox: event requeued (attempts reset)");
 }
 
@@ -226,30 +241,52 @@ export async function findIlLogDriftAll() {
   );
 }
 
+async function drain(): Promise<void> {
+  timer = null;
+  draining = true;
+  wokenWhileDraining = false;
+  let again: number | null = null;
+  try {
+    // A pass that found rows is followed by another: there may be more than one
+    // batch, and a failed row is retried until it runs out of attempts.
+    if ((await drainOutboxOnce()) > 0) again = POLL_INTERVAL_MS;
+  } catch (err) {
+    logger.error({ error: String(err) }, "Outbox drainer pass error");
+    again = ERROR_RETRY_MS;
+  } finally {
+    draining = false;
+  }
+  if (wokenWhileDraining) again = POLL_INTERVAL_MS;
+  if (again !== null) schedule(again);
+}
+
+function schedule(delayMs: number): void {
+  if (!started || timer) return;
+  timer = setTimeout(() => void drain(), delayMs);
+}
+
+/** There may be work: run a pass shortly. Safe to call at any time, any number of times. */
+export function wakeOutboxDrainer(): void {
+  if (draining) wokenWhileDraining = true;
+  else schedule(POLL_INTERVAL_MS);
+}
+
 /**
- * Start the in-process drainer. Idempotent — calling twice is a no-op.
+ * Start the in-process drainer, with one pass for whatever a restart left
+ * behind. Idempotent — calling twice is a no-op.
  * Called from server bootstrap (server/src/index.ts).
  */
 export function startOutboxDrainer(): void {
-  if (timer) return;
-  const tick = async () => {
-    if (draining) return;
-    draining = true;
-    try {
-      await drainOutboxOnce();
-    } catch (err) {
-      logger.error({ error: String(err) }, "Outbox drainer tick error");
-    } finally {
-      draining = false;
-    }
-  };
-  timer = setInterval(tick, POLL_INTERVAL_MS);
-  logger.info({ intervalMs: POLL_INTERVAL_MS }, "Outbox drainer started");
+  if (started) return;
+  started = true;
+  schedule(POLL_INTERVAL_MS);
+  logger.info({}, "Outbox drainer started (sleeps until there is work)");
 }
 
 export function stopOutboxDrainer(): void {
+  started = false;
   if (timer) {
-    clearInterval(timer);
+    clearTimeout(timer);
     timer = null;
   }
 }
