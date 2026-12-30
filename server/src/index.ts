@@ -63,12 +63,15 @@ import { attachAuctionWs } from './features/auction/services/auctionWsService.js
 import { attachDraftWs } from './features/draft/services/draftWsService.js';
 import { syncAllActivePeriods, syncDailyStats, reconcileRecentlyClosedPeriods } from './features/players/services/mlbStatsSyncService.js';
 import { runTrackedJob } from './lib/runTrackedJob.js';
-import { JOB_STATS_SYNC, JOB_PLAYER_SYNC, JOB_CATEGORY_SNAPSHOT, JOB_RECONCILE, JOB_DAILY_STATS, JOB_AAA_PROSPECTS, JOB_CLOSED_PERIOD_AUDIT, JOB_EXPECTATIONS } from './lib/jobNames.js';
+import { JOB_STATS_SYNC, JOB_PLAYER_SYNC, JOB_CATEGORY_SNAPSHOT, JOB_RECONCILE, JOB_DAILY_STATS, JOB_AAA_PROSPECTS, JOB_CLOSED_PERIOD_AUDIT, JOB_RUN_LOOKBACK_MS } from './lib/jobNames.js';
 import { findStaleJobs } from './lib/jobHealth.js';
 import { snapshotAllActiveLeaguesCategoryDaily } from './features/standings/services/categoryDailySnapshotService.js';
 import * as errorBuffer from './lib/errorBuffer.js';
 import { isRosterRuleError, type RosterRuleErrorCode } from "./lib/rosterRuleError.js";
 import { ADVISORY_LOCKS } from "./lib/advisoryLocks.js";
+import { currentExpectations, currentPhase, isDailyStatsNeeded, isPeriodStatsNeeded, refreshSeasonCalendar } from "./lib/seasonCalendar.js";
+import { rearmWireListAutoLock, stopWireListAutoLock } from "./lib/wireListAutoLock.js";
+import { isSessionSweepNeeded, sessionSweepDone, watchForWork } from "./lib/backgroundWork.js";
 
 // Validate required env vars at startup
 const REQUIRED_ENV = ["DATABASE_URL", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "IP_HASH_SECRET"];
@@ -193,6 +196,7 @@ async function main() {
 
   app.use("/api", globalLimiter);
   app.use("/api/auth", authLimiter);
+  app.use("/api", watchForWork);
 
   // Deployed commit SHA, stamped at build time by scripts/stamp-version.cjs
   // into server/version.txt (cwd is server/ at runtime). Exposed on /api/health
@@ -277,9 +281,18 @@ async function main() {
   app.use("/api/sessions", sessionsRouter);
   app.use("/api/squares", squaresRouter);
 
+  // ─── Background jobs ─────────────────────────────────────────────────────
+  // The database is billed by the hour it is awake and sleeps after a few idle
+  // minutes, so no job may query it just to find there is nothing to do. Each
+  // one first asks something held in memory: the season dates (seasonCalendar),
+  // the next waiver deadline (wireListAutoLock), or recent use (backgroundWork).
+  const isMonday = () => new Date().getUTCDay() === 1;
+
   // Daily MLB player sync at 5:00 AM PT (12:00 UTC during PDT, 13:00 UTC during PST)
   // Using 12:00 UTC as a reasonable default for PT mornings
+  // With no season on or coming up: Mondays only.
   cron.schedule('0 12 * * *', async () => {
+    if (currentPhase() === "off-season" && !isMonday()) return;
     const season = new Date().getFullYear();
     await runTrackedJob(JOB_PLAYER_SYNC, async () => {
       const result = await syncAllPlayers(season);
@@ -303,6 +316,7 @@ async function main() {
   // day-over-day deltas. See docs/plans/2026-04-28-server-enhancements-post-aurora.md
   // (Gap 2). Idempotent — re-runs upsert into the same row.
   cron.schedule('0 11 * * *', async () => {
+    if (currentPhase() !== "in-season") return;
     logger.info({}, "Starting scheduled category daily snapshot");
     await runTrackedJob(JOB_CATEGORY_SNAPSHOT, async () => {
       const result = await snapshotAllActiveLeaguesCategoryDaily();
@@ -318,13 +332,16 @@ async function main() {
   //   22:00 UTC (6 PM EDT)  — day games done, before evening games
   //   02:00 UTC (10 PM EDT) — East Coast night games wrapping up
   async function runStatsSyncJob() {
+    if (!isPeriodStatsNeeded()) return;
     // expectsRows: an active-period sync that writes nothing means the MLB
     // fetch failed or the circuit breaker is open — a failure, not a success
     // (todo #299). runTrackedJob records the attempt either way and never
     // rethrows into node-cron.
     await runTrackedJob(JOB_STATS_SYNC, () => syncAllActivePeriods(), { expectsRows: true });
   }
-  // Dead-man's switch (todo #299) — hourly. Asks the JobRun table whether every
+  // Dead-man's switch (todo #299) — hourly in season, otherwise once a day at
+  // 04:07 UTC, next to the 04:15 purge so both use one database wake-up. The
+  // jobs it expects follow the season too, so a sleeping job is not an alarm. Asks the JobRun table whether every
   // expected ingestion job has had a SUCCESSFUL run inside its window, and emails
   // on drift. Keyed on success, never on execution: a job failing every five
   // minutes has run very recently and is still completely broken.
@@ -333,13 +350,21 @@ async function main() {
   // ring wiped on restart — it loses exactly the alert a crash-looping process
   // would raise. Silent by design when everything is healthy.
   cron.schedule("7 * * * *", async () => {
+    if (currentPhase() !== "in-season" && new Date().getUTCHours() !== 4) return;
     try {
-      const since = new Date(Date.now() - 7 * 24 * 3600_000);
+      // Safety net for work written by a script or another process, which
+      // raises no signal here.
+      const { wakeOutboxDrainer } = await import("./lib/outboxDrainer.js");
+      await refreshSeasonCalendar();
+      await rearmWireListAutoLock();
+      wakeOutboxDrainer();
+
+      const since = new Date(Date.now() - JOB_RUN_LOOKBACK_MS);
       const runs = await prisma.jobRun.findMany({
         where: { finishedAt: { gte: since } },
         select: { job: true, finishedAt: true, ok: true },
       });
-      const stale = findStaleJobs(runs, JOB_EXPECTATIONS, new Date());
+      const stale = findStaleJobs(runs, currentExpectations(), new Date());
 
       // Same tick, two more end-state checks on the outbox (2026-08-31).
       // Both exist because trusting that an event was enqueued, or that a
@@ -415,7 +440,7 @@ async function main() {
       logger.error({ error: String(err) }, "Dead-man's switch check failed");
     }
   });
-  logger.info({}, "Scheduled ingestion dead-man's switch hourly at :07");
+  logger.info({}, "Scheduled ingestion dead-man's switch hourly at :07 (off-season: daily at 04:07 UTC)");
 
   // Nightly audit of EVERY closed period against the MLB record (todo #301).
   // The 14:00 reconciler only looks back 5 days, so a late MLB scoring revision
@@ -425,7 +450,9 @@ async function main() {
   // ALERT-ONLY: never re-syncs. A just-closed period can be healed silently; an
   // old period's standings have been seen and acted on by owners, so drift there
   // is reported and a human decides. 03:20 UTC — after the 02:00 stats sync.
+  // Off-season the stored stats can't change, so Mondays only.
   cron.schedule("20 3 * * *", async () => {
+    if (currentPhase() !== "in-season" && !isMonday()) return;
     await runTrackedJob(JOB_CLOSED_PERIOD_AUDIT, async () => {
       const { auditAllClosedPeriods } = await import("./features/players/services/mlbStatsSyncService.js");
       const { summarizeClosedPeriodAudit } = await import("./features/players/services/closedPeriodAudit.js");
@@ -479,6 +506,7 @@ async function main() {
   // stat corrections, and missed syncs that would otherwise stay silent forever
   // (precedent: P1 carried April 19's games for seven weeks).
   cron.schedule('0 14 * * *', async () => {
+    if (currentPhase() !== "in-season") return;
     // expectsRows: false — a reconciler finding no drift legitimately heals
     // nothing. Zero here is the healthy case, not a silent failure.
     await runTrackedJob(JOB_RECONCILE, async () => {
@@ -491,6 +519,7 @@ async function main() {
 
   // Daily per-day stats sync at 6:30 AM PT (13:30 UTC) — for date-aware stats attribution
   cron.schedule('30 13 * * *', async () => {
+    if (!isDailyStatsNeeded()) return;
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     const dateStr = yesterday.toISOString().split("T")[0];
@@ -518,6 +547,8 @@ async function main() {
   // Every 15 min: close sessions idle > 30 min (plan R12).
   // pg_try_advisory_lock keeps this safe under multi-instance deploys.
   cron.schedule("*/15 * * * *", async () => {
+    if (!isSessionSweepNeeded()) return;
+    const startedAt = Date.now();
     try {
       const lockKey = ADVISORY_LOCKS.sessionPurge;
       const locked = await prisma.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_lock(${lockKey}) as locked`;
@@ -534,6 +565,7 @@ async function main() {
         if (result > 0) {
           logger.info({ closed: result }, "Idle session sweeper closed sessions");
         }
+        sessionSweepDone(startedAt);
       } finally {
         await prisma.$queryRaw`SELECT pg_advisory_unlock(${lockKey})`;
       }
@@ -541,40 +573,7 @@ async function main() {
       logger.error({ error: String(err) }, "Session sweeper failed");
     }
   });
-  logger.info({}, "Scheduled idle session sweeper every 15 minutes");
-
-  // Every 5 min: auto-lock waiver periods whose deadline has passed.
-  // Flips PENDING → LOCKED so owners can no longer mutate entries.
-  // Commissioner still finalizes manually (succeed/fail/skip per Add).
-  // Uses xact-scoped advisory lock so the lock auto-releases on commit/rollback —
-  // safe across Prisma's pool + Supabase pgBouncer (a session-scoped lock could
-  // orphan if unlock landed on a different pooled connection). See todo #166.
-  cron.schedule("*/5 * * * *", async () => {
-    try {
-      const lockKey = ADVISORY_LOCKS.wireListAutoLock;
-      await prisma.$transaction(
-        async (tx) => {
-          const lockResult = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(${lockKey}) AS locked`;
-          if (!lockResult[0]?.locked) return;
-          const now = new Date();
-          const overdue = await tx.waiverPeriod.findMany({
-            where: { status: "PENDING", deadlineAt: { lte: now } },
-            select: { id: true, leagueId: true },
-          });
-          if (overdue.length === 0) return;
-          const result = await tx.waiverPeriod.updateMany({
-            where: { id: { in: overdue.map((p) => p.id) } },
-            data: { status: "LOCKED", lockedAt: now },
-          });
-          logger.info({ count: result.count, periodIds: overdue.map((p) => p.id) }, "Auto-locked waiver periods past deadline");
-        },
-        { isolationLevel: "Serializable" },
-      );
-    } catch (err) {
-      logger.error({ error: String(err) }, "Wire-list auto-lock failed");
-    }
-  });
-  logger.info({}, "Scheduled wire-list auto-lock every 5 minutes");
+  logger.info({}, "Scheduled idle session sweeper every 15 minutes while people are using the app");
 
   // Daily 04:15 UTC: data retention on UserSession (plan R8).
   //   • `ipRaw` (full IP) is only kept for a 7-day fraud window, then nulled.
@@ -789,6 +788,10 @@ async function main() {
     // post-commit durable side effects (Phase 3 of roster-rules plan).
     const { startOutboxDrainer } = await import("./lib/outboxDrainer.js");
     startOutboxDrainer();
+
+    await refreshSeasonCalendar();
+    currentPhase(); // logs which jobs are awake
+    await rearmWireListAutoLock();
   };
 
   let wss: import("ws").WebSocketServer | null = null;
@@ -824,6 +827,7 @@ async function main() {
   function shutdown(signal: string) {
     logger.info({ signal }, "Shutdown signal received");
     if (wss) wss.close();
+    stopWireListAutoLock();
     server.close(() => {
       prisma.$disconnect().then(() => process.exit(0));
     });

@@ -1,6 +1,6 @@
 # STATUS
 
-**Last updated:** 2026-12-26
+**Last updated:** 2026-12-27
 
 ## One-line description
 The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with auctions, keepers and a commissioner. It replaces spreadsheets and OnRoto for the OGBA league.
@@ -22,6 +22,7 @@ The Fantastic Leagues (FBST): a web app for roto fantasy baseball leagues with a
 - **Staging:** none hosted (a separate Supabase project used from a local server)
 
 ## Shipped (last 60 days)
+- Background jobs let the database sleep: fee billing, waiver locking and session clean-up run only when there is work, and stats jobs stop when no season is on (they wake by period dates). The "jobs not running" email no longer complains about jobs that are asleep
 - Ending a season is now a clear step: once every period is closed, Commissioner → Season and periods shows "End 2026 season" at the top (with a confirm). It used to sit behind a small "Season status" link
 - Football Squares has its own frame for everyone: on /squares pages the nav shows only Squares (no OGBA name, league tabs or league switcher); league members get a "Fantasy baseball" link in the account menu to go back
 - Football Squares game list loads again: ESPN refuses our server (403), so the page now reads ESPN's scoreboard from the browser (the server route stays as a fallback), and the security policy now allows ESPN's scoreboard and team logos

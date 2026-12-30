@@ -40,6 +40,19 @@ If a table was created via `prisma db push` against shared Supabase before migra
 
 ## Daily Cron Jobs (server/src/index.ts)
 
+**No job may query the database just to learn there is nothing to do** (the database is billed for the hours it is awake). Each asks something in memory first:
+
+| Job | In season | Off-season |
+|---|---|---|
+| Outbox drainer | when something is enqueued, and at start | same |
+| Wire list auto-lock | one timer, set for the next deadline | same (no deadline, no timer) |
+| Idle session sweeper | every 15 min while people use the app, then once more | same |
+| Stats sync, daily stats, category snapshot, reconcile | as scheduled below | asleep |
+| Player sync, closed-period audit | daily | Mondays (player sync stays daily before a season) |
+| Dead-man's switch + safety net | hourly at :07 | daily at 04:07 UTC |
+
+"In season" means a period has started and ended at most 14 days ago, by its dates, not its status (`lib/seasonCalendar.ts`). The dates reload at start, about a minute after any write through the API, and in the health check. A period or waiver deadline written by a **script** is picked up by the next health check, or at once by a restart. The dead-man's switch expects only the jobs that are awake.
+
 ### 12:00 UTC (~5 AM PT): `syncAllPlayers()`
 Roster sync for all 30 MLB teams, followed by `syncPositionEligibility(season, 3)` which applies OGBA's three-layer position eligibility and writes `Player.posGames`:
 
@@ -57,5 +70,5 @@ Player stats sync for active scoring periods. Populates `PlayerStatsPeriod` (PSP
 ### 14:00 UTC (~7 AM PT): Stats Integrity Reconciliation (ADR-014)
 Re-fetches each recently closed period (≤5 days post-close) from the MLB API through the same fetch/parse path as the syncer, diffs against stored `PlayerStatsPeriod`, auto-heals drift via `syncPeriodStats`, and pushes an `ERR-recon-p{id}` admin error on persistent drift. Manual: `POST /api/admin/reconcile-period {periodId?}`. Boundary edits to long-closed periods still require a manual `POST /api/admin/sync-stats {periodId}`.
 
-### Every 5 min: Wire List Auto-Lock
+### At each deadline: Wire List Auto-Lock (`lib/wireListAutoLock.ts`)
 Flips PENDING `WaiverPeriod` rows past their `deadlineAt` to LOCKED so owners can no longer mutate Add/Drop entries. Advisory-locked (`pg_try_advisory_lock(0x57495245)`) for multi-instance safety. Commissioner still finalizes manually.

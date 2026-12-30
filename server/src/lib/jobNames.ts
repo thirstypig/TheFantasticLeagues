@@ -39,3 +39,16 @@ export const JOB_EXPECTATIONS: JobExpectation[] = [
   // Nightly at 03:20 UTC.
   { job: JOB_CLOSED_PERIOD_AUDIT, maxAgeHours: 36 },
 ];
+
+/**
+ * With no season on, these run once a week (Mondays) and every other job sleeps.
+ * `seasonCalendar.expectationsAt` picks between the two lists.
+ */
+export const OFF_SEASON_EXPECTATIONS: JobExpectation[] = [
+  { job: JOB_PLAYER_SYNC, maxAgeHours: 9 * 24 },
+  { job: JOB_AAA_PROSPECTS, maxAgeHours: 9 * 24 },
+  { job: JOB_CLOSED_PERIOD_AUDIT, maxAgeHours: 9 * 24 },
+];
+
+/** How far back the switch must read JobRun: past the longest window above. */
+export const JOB_RUN_LOOKBACK_MS = 10 * 24 * 3600_000;
